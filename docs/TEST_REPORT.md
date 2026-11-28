@@ -1,27 +1,31 @@
 # Test report — Launch & Own Studio
 
-Date: 2026-11-28  
+Date: 2026-11-28 (updated after PRs #11/#13/#14)  
 Agent: Composer (Cursor Auto)  
-Node: 24.21.0 (local + CI)
+Node: 24.21.0 (local + CI)  
+Main head at report time: see latest merge on `main`
 
-## Automated results (exact)
+## Automated results (exact, post-merge)
 
 | Suite | Result |
 |---|---|
 | `@laos/contracts` | 6 passed |
 | `@laos/obs-adapter` | 5 passed |
-| `@laos/prompter-engine` | 2 passed |
-| `@laos/episode` | 3 passed |
-| `@laos/cue-engine` | 2 passed |
+| `@laos/prompter-engine` | 3 passed (includes `displayCursor`) |
+| `@laos/episode` | 4 passed (ZIP magic/roundtrip) |
+| `@laos/cue-engine` | 3 passed (peek/dedupe) |
 | `@laos/overlay` | 2 passed |
-| `@laos/server` | 6 passed |
-| **Total unit/integration** | **26 passed** |
-| `npm run build` | passed |
-| `npm run typecheck` | passed |
-| CI (Tracks A–C PRs) | green on merge |
-| Playwright `npm run test:e2e` | **2 passed** (health/auth + bootstrap home) |
+| `@laos/server` | 7 passed (markers/recording ownership) |
+| `apps/remote` (`node --test`) | **3 passed** |
+| **Unit/integration + remote** | **33 passed** |
+| `npm run build` / `typecheck` | passed |
+| Playwright `npm run test:e2e` | **2 passed** |
 
-Smoke (Track A): `/api/health` OK; unauthenticated `/api/state` → 401; bootstrap → authenticated state; `prompter.play` → applied.
+## Merged software tracks
+
+- A–D software scaffolds (#6–#9)
+- #12 server gaps (#14)
+- Legacy remote (#11) + prompter render (#13)
 
 ## Spec targets not measured here
 
@@ -37,8 +41,9 @@ Smoke (Track A): `/api/health` OK; unauthenticated `/api/state` → 401; bootstr
 | 49" prompter display | **Outstanding** |
 | Chromebook `/studio` touch | **Outstanding** |
 | Fire 7 Silk `/remote/` | **Outstanding** — do not claim Fire support until tested; fallback: other tablet browser |
+| iPad Mini 2 / iOS 12 Safari remote | **Outstanding** |
 | Disposable recording + audio sync | **Outstanding** |
 | QR scan on overlay | **Outstanding** |
 | Reconnect while recording continues | **Outstanding** |
 
-Agents must not equate mock OBS tests with physical acceptance.
+Agents must not equate mock OBS tests with physical acceptance. Do not tag `v0.1.0` without owner sign-off on `docs/RELEASE_CHECKLIST.md`.
