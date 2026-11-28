@@ -1,0 +1,304 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
+import { Server as SocketServer } from 'socket.io';
+import { DeviceRoleSchema, type DeviceRole, type ObsAdapter } from '@laos/contracts';
+import { MockObsAdapter } from '@laos/obs-adapter';
+import type { AppConfig } from './config.js';
+import { openDatabase, type Db } from './db.js';
+import { PairingService } from './pairing.js';
+import { StateStore } from './state-store.js';
+import { CommandDispatcher } from './dispatcher.js';
+import { extractBearerOrCookie, hostAllowed, originAllowed } from './security.js';
+
+const SESSION_COOKIE = 'laos_session';
+
+export interface AppContext {
+  app: FastifyInstance;
+  db: Db;
+  store: StateStore;
+  obs: ObsAdapter;
+  pairing: PairingService;
+  dispatcher: CommandDispatcher;
+  adminBootstrap: { token: string; deviceId: string };
+  io?: SocketServer;
+  close: () => Promise<void>;
+}
+
+export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }): Promise<AppContext> {
+  const db = openDatabase(config.dbPath);
+  const store = new StateStore();
+  store.resetTransient();
+
+  const obs: ObsAdapter = options?.obs ?? new MockObsAdapter();
+  await obs.connect();
+  store.applyObsSnapshot(obs.getSnapshot());
+  obs.onEvent((event) => {
+    if (event.type === 'snapshot') {
+      store.applyObsSnapshot(event.snapshot);
+    }
+  });
+
+  const pairing = new PairingService(db);
+  const adminBootstrap = pairing.ensureLocalAdmin();
+  const dispatcher = new CommandDispatcher(store, obs, db);
+
+  const app = Fastify({
+    logger: false,
+    bodyLimit: 1_048_576,
+  });
+  await app.register(cookie);
+
+  const here = dirname(fileURLToPath(import.meta.url));
+  const staticRoot = [join(here, 'static'), join(here, '../static')].find((p) =>
+    existsSync(join(p, 'index.html')),
+  );
+  if (staticRoot) {
+    await app.register(fastifyStatic, {
+      root: staticRoot,
+      prefix: '/',
+      decorateReply: false,
+    });
+  }
+
+  app.addHook('onRequest', async (request, reply) => {
+    if (!hostAllowed(request.headers.host, config)) {
+      return reply.code(400).send({ error: 'invalid_host' });
+    }
+  });
+
+  function requireAuth(roles?: DeviceRole[]) {
+    return async (request: Parameters<typeof extractBearerOrCookie>[0], reply: { code: (n: number) => { send: (b: unknown) => unknown } }) => {
+      const method = (request as { method?: string }).method ?? 'GET';
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+        const origin = (request.headers as { origin?: string }).origin;
+        const host = (request.headers as { host?: string }).host ?? '';
+        if (!originAllowed(origin, config, host)) {
+          return reply.code(403).send({ error: 'invalid_origin' });
+        }
+      }
+      const token = extractBearerOrCookie(request as never);
+      if (!token) {
+        return reply.code(401).send({ error: 'unauthorized' });
+      }
+      const device = db.findDeviceByToken(token);
+      if (!device) {
+        return reply.code(401).send({ error: 'unauthorized' });
+      }
+      if (roles && !roles.includes(device.role) && device.role !== 'admin') {
+        return reply.code(403).send({ error: 'forbidden' });
+      }
+      (request as { device?: typeof device }).device = device;
+    };
+  }
+
+  app.get('/api/health', async () => ({
+    ok: true,
+    revision: store.get().revision,
+    obsConnected: store.get().obs.connected,
+    lanMode: config.lanMode,
+  }));
+
+  /** Dev/bootstrap: returns local admin token once per DB if header matches bootstrap. */
+  app.get('/api/bootstrap', async (request, reply) => {
+    if (!hostAllowed(request.headers.host, config)) {
+      return reply.code(400).send({ error: 'invalid_host' });
+    }
+    // Only on loopback
+    const host = request.headers.host?.split(':')[0];
+    if (host !== '127.0.0.1' && host !== 'localhost') {
+      return reply.code(403).send({ error: 'loopback_only' });
+    }
+    return {
+      deviceId: adminBootstrap.deviceId,
+      token: adminBootstrap.token,
+      role: 'admin' as const,
+      note: 'Loopback admin bootstrap for local setup. Store securely; not logged.',
+    };
+  });
+
+  app.post('/api/pair', async (request, reply) => {
+    if (!originAllowed(request.headers.origin, config, request.headers.host ?? '')) {
+      return reply.code(403).send({ error: 'invalid_origin' });
+    }
+    const body = request.body as { code?: string };
+    if (!body?.code || typeof body.code !== 'string') {
+      return reply.code(400).send({ error: 'code_required' });
+    }
+    const result = pairing.redeem(body.code.trim());
+    if (!result) {
+      return reply.code(401).send({ error: 'invalid_code' });
+    }
+    reply.setCookie(SESSION_COOKIE, result.token, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'strict',
+      secure: false,
+    });
+    return { deviceId: result.deviceId, role: result.role, token: result.token };
+  });
+
+  app.post('/api/pair/create', { preHandler: requireAuth(['admin']) }, async (request, reply) => {
+    const body = request.body as { role?: string; label?: string };
+    const roleParsed = DeviceRoleSchema.safeParse(body?.role);
+    if (!roleParsed.success || roleParsed.data === 'admin') {
+      return reply.code(400).send({ error: 'invalid_role' });
+    }
+    try {
+      const created = pairing.createCode(roleParsed.data, body?.label ?? roleParsed.data);
+      return created;
+    } catch (err) {
+      return reply.code(400).send({
+        error: 'pair_create_failed',
+        message: err instanceof Error ? err.message : 'failed',
+      });
+    }
+  });
+
+  app.post('/api/logout', { preHandler: requireAuth() }, async (request, reply) => {
+    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    return { ok: true };
+  });
+
+  app.get('/api/state', { preHandler: requireAuth() }, async (request, reply) => {
+    const device = (request as { device?: { role: DeviceRole } }).device;
+    if (device?.role === 'overlay') {
+      const snap = store.get();
+      return {
+        revision: snap.revision,
+        overlay: snap.overlay,
+        serverTimeMs: snap.serverTimeMs,
+      };
+    }
+    return store.get();
+  });
+
+  app.post('/api/commands', { preHandler: requireAuth() }, async (request, reply) => {
+    const device = (request as { device?: { id: string; role: DeviceRole } }).device!;
+    const result = await dispatcher.dispatch({
+      deviceId: device.id,
+      role: device.role,
+      raw: request.body,
+    });
+    const status = result.status === 'rejected' ? 400 : 200;
+    return reply.code(status).send(result);
+  });
+
+  app.get('/api/settings', { preHandler: requireAuth(['admin']) }, async () => ({
+    lanMode: config.lanMode,
+    obsMock: config.obsMock,
+    sceneMappings: Object.fromEntries(
+      (
+        db.raw.prepare(`SELECT key, obs_scene_name FROM scene_mappings`).all() as {
+          key: string;
+          obs_scene_name: string;
+        }[]
+      ).map((r) => [r.key, r.obs_scene_name]),
+    ),
+  }));
+
+  app.post('/api/devices/:id/revoke', { preHandler: requireAuth(['admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const ok = db.revokeDevice(id);
+    if (!ok) return reply.code(404).send({ error: 'not_found' });
+    return { ok: true };
+  });
+
+  // Seed default scene mappings once
+  for (const [key, name] of Object.entries({
+    starting: 'Starting Soon',
+    camera: 'Talking Head',
+    teaching: 'Teaching',
+    demo: 'Live Demo + Camera',
+    demoFull: 'Full Demo',
+    slides: 'Slides',
+    cta: 'CTA',
+    outro: 'Outro',
+  })) {
+    db.raw
+      .prepare(
+        `INSERT OR IGNORE INTO scene_mappings (key, obs_scene_name) VALUES (?, ?)`,
+      )
+      .run(key, name);
+  }
+
+  return {
+    app,
+    db,
+    store,
+    obs,
+    pairing,
+    dispatcher,
+    adminBootstrap,
+    close: async () => {
+      await obs.disconnect();
+      await app.close();
+      db.close();
+    },
+  };
+}
+
+export async function attachSocket(ctx: AppContext, config: AppConfig): Promise<SocketServer> {
+  const io = new SocketServer(ctx.app.server, {
+    path: '/socket.io',
+    cors: { origin: false },
+  });
+
+  io.use((socket, next) => {
+    const host = socket.handshake.headers.host;
+    if (!hostAllowed(host, config)) {
+      return next(new Error('invalid_host'));
+    }
+    const origin = socket.handshake.headers.origin;
+    if (!originAllowed(origin, config, host ?? '')) {
+      return next(new Error('invalid_origin'));
+    }
+    const token =
+      (socket.handshake.auth as { token?: string })?.token ||
+      extractCookie(socket.handshake.headers.cookie, SESSION_COOKIE);
+    if (!token) return next(new Error('unauthorized'));
+    const device = ctx.db.findDeviceByToken(token);
+    if (!device) return next(new Error('unauthorized'));
+    (socket.data as { deviceId: string; role: DeviceRole }).deviceId = device.id;
+    (socket.data as { deviceId: string; role: DeviceRole }).role = device.role;
+    next();
+  });
+
+  io.on('connection', (socket) => {
+    socket.emit('state:snapshot', ctx.store.get());
+    const unsub = ctx.store.subscribe((snap) => {
+      socket.emit('state:snapshot', snap);
+    });
+    socket.on('command:submit', async (raw, ack) => {
+      const data = socket.data as { deviceId: string; role: DeviceRole };
+      const result = await ctx.dispatcher.dispatch({
+        deviceId: data.deviceId,
+        role: data.role,
+        raw,
+      });
+      socket.emit('command:result', result);
+      if (typeof ack === 'function') ack(result);
+    });
+    socket.on('disconnect', () => unsub());
+  });
+
+  ctx.io = io;
+  return io;
+}
+
+function extractCookie(header: string | undefined, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const [k, ...rest] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(rest.join('='));
+  }
+  return null;
+}
+
+export function newCommandId(): string {
+  return randomUUID();
+}

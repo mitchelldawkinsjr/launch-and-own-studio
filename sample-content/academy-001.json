@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "academy-001",
+  "title": "Why You Should Own Your Website",
+  "youtube": {
+    "title": "Why You Should Own Your Website",
+    "description": "A practical introduction to website ownership."
+  },
+  "sections": [
+    {
+      "id": "hook",
+      "title": "Opening hook",
+      "mode": "scripted",
+      "spokenText": "What if you could launch your website and own it yourself?",
+      "notes": "Look into the lens.",
+      "cues": [{ "type": "scene.set", "sceneKey": "camera" }]
+    },
+    {
+      "id": "demo",
+      "title": "Live demonstration",
+      "mode": "manual-demo",
+      "spokenText": "Let me show you how this works.",
+      "notes": "Open the designated demo browser window.",
+      "cues": [
+        { "type": "scene.set", "sceneKey": "demo" },
+        { "type": "prompter.pause" },
+        { "type": "chapter.add", "title": "Live demonstration" }
+      ]
+    },
+    {
+      "id": "cta",
+      "title": "Closing",
+      "mode": "scripted",
+      "spokenText": "Visit Launch and Own to get started.",
+      "notes": "Return to camera.",
+      "cues": [
+        { "type": "scene.set", "sceneKey": "camera" },
+        { "type": "overlay.show", "overlay": "cta", "durationMs": 10000 }
+      ]
+    }
+  ]
+}
