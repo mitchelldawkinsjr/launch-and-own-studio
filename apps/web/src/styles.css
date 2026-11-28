@@ -1,0 +1,45 @@
+:root {
+  color-scheme: dark;
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+  background: #12141a;
+  color: #f2efe8;
+}
+
+body {
+  margin: 0;
+}
+
+.app {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem;
+}
+
+h1 {
+  font-family: "IBM Plex Serif", Georgia, serif;
+}
+
+.lede,
+.muted {
+  color: #9aa3b2;
+}
+
+button {
+  min-height: 48px;
+  padding: 0.65rem 1rem;
+  border: 0;
+  background: #3d8bfd;
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}
+
+pre {
+  overflow: auto;
+  background: #1c212b;
+  padding: 1rem;
+}
+
+.error {
+  color: #ff8f8f;
+}

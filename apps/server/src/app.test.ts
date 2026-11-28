@@ -1,0 +1,197 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { MockObsAdapter } from '@laos/obs-adapter';
+import { buildApp, type AppContext } from './app.js';
+import type { AppConfig } from './config.js';
+
+function testConfig(dataDir: string): AppConfig {
+  return {
+    host: '127.0.0.1',
+    port: 0,
+    lanMode: false,
+    dataDir,
+    dbPath: join(dataDir, 'test.sqlite'),
+    obsMock: true,
+    obsHost: '127.0.0.1',
+    obsPort: 4455,
+    obsPassword: '',
+    allowedHosts: ['127.0.0.1', 'localhost'],
+  };
+}
+
+describe('server foundation', () => {
+  let ctx: AppContext | undefined;
+  let dataDir: string | undefined;
+
+  afterEach(async () => {
+    if (ctx) await ctx.close();
+    if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    ctx = undefined;
+    dataDir = undefined;
+  });
+
+  it('serves health without secrets', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
+    ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });
+    const res = await ctx.app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.ok).toBe(true);
+    expect(JSON.stringify(body)).not.toMatch(/password|token|secret/i);
+  });
+
+  it('rejects unauthenticated state and commands', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
+    ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });
+    const state = await ctx.app.inject({ method: 'GET', url: '/api/state' });
+    expect(state.statusCode).toBe(401);
+    const cmd = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/commands',
+      headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1' },
+      payload: {
+        commandId: randomUUID(),
+        type: 'prompter.pause',
+        payload: {},
+      },
+    });
+    expect(cmd.statusCode).toBe(401);
+  });
+
+  it('bootstraps admin, returns state, applies command, rejects unauthorized role', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
+    ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });
+
+    const boot = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { host: '127.0.0.1' },
+    });
+    expect(boot.statusCode).toBe(200);
+    const { token } = boot.json() as { token: string };
+
+    const state = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/state',
+      headers: { authorization: `Bearer ${token}`, host: '127.0.0.1' },
+    });
+    expect(state.statusCode).toBe(200);
+    expect(state.json().obs.connected).toBe(true);
+
+    const play = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/commands',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        origin: 'http://127.0.0.1',
+        host: '127.0.0.1',
+      },
+      payload: {
+        commandId: randomUUID(),
+        type: 'prompter.play',
+        payload: {},
+      },
+    });
+    expect(play.statusCode).toBe(200);
+    expect(play.json().status).toBe('applied');
+    expect(ctx.store.get().prompter.playing).toBe(true);
+
+    // Pair a remote and ensure record.stop is rejected
+    const create = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/pair/create',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        origin: 'http://127.0.0.1',
+        host: '127.0.0.1',
+      },
+      payload: { role: 'remote', label: 'Fire' },
+    });
+    expect(create.statusCode).toBe(200);
+    const { code } = create.json() as { code: string };
+
+    const pair = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/pair',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'http://127.0.0.1',
+        host: '127.0.0.1',
+      },
+      payload: { code },
+    });
+    expect(pair.statusCode).toBe(200);
+    const remoteToken = (pair.json() as { token: string }).token;
+
+    const denied = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/commands',
+      headers: {
+        authorization: `Bearer ${remoteToken}`,
+        'content-type': 'application/json',
+        origin: 'http://127.0.0.1',
+        host: '127.0.0.1',
+      },
+      payload: {
+        commandId: randomUUID(),
+        type: 'record.stop',
+        payload: {},
+      },
+    });
+    expect(denied.statusCode).toBe(400);
+    expect(denied.json().status).toBe('rejected');
+    expect(denied.json().errorCode).toBe('unauthorized');
+  });
+
+  it('requires confirmation for record.stop', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
+    ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });
+    const boot = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { host: '127.0.0.1' },
+    });
+    const token = (boot.json() as { token: string }).token;
+    const auth = {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      origin: 'http://127.0.0.1',
+      host: '127.0.0.1',
+    };
+
+    await ctx.app.inject({
+      method: 'POST',
+      url: '/api/commands',
+      headers: auth,
+      payload: { commandId: randomUUID(), type: 'record.start', payload: {} },
+    });
+
+    const stop1 = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/commands',
+      headers: auth,
+      payload: { commandId: randomUUID(), type: 'record.stop', payload: {} },
+    });
+    expect(stop1.json().confirmationToken).toBeTruthy();
+    expect(ctx.store.get().obs.recordingActive).toBe(true);
+
+    const stop2 = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/commands',
+      headers: auth,
+      payload: {
+        commandId: randomUUID(),
+        type: 'record.stop',
+        payload: {},
+        confirmationToken: stop1.json().confirmationToken,
+      },
+    });
+    expect(stop2.json().status).toBe('applied');
+    expect(ctx.store.get().obs.recordingActive).toBe(false);
+  });
+});

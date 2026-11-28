@@ -1,0 +1,21 @@
+{
+  "name": "launch-and-own-studio",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local-first solo video production studio for OBS, teleprompter, and episode cues",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @laos/contracts -w @laos/obs-adapter -w @laos/server -w @laos/web",
+    "dev": "npm run dev -w @laos/server",
+    "start": "npm run start -w @laos/server",
+    "test": "npm run test -w @laos/contracts -w @laos/obs-adapter -w @laos/server",
+    "typecheck": "npm run typecheck -w @laos/contracts -w @laos/obs-adapter -w @laos/server -w @laos/web",
+    "lint": "npm run build -w @laos/contracts -w @laos/obs-adapter && npm run typecheck"
+  }
+}
