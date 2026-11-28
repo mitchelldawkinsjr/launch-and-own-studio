@@ -1,6 +1,6 @@
 # Test report — Launch & Own Studio
 
-Date: 2026-11-28 (updated after PRs #11/#13/#14)  
+Date: 2026-11-28 (updated after PRs #11/#13/#14/#15/#17)  
 Agent: Composer (Cursor Auto)  
 Node: 24.21.0 (local + CI)  
 Main head at report time: see latest merge on `main`
@@ -24,8 +24,9 @@ Main head at report time: see latest merge on `main`
 ## Merged software tracks
 
 - A–D software scaffolds (#6–#9)
-- #12 server gaps (#14)
+- #12 server gaps (#14) + ZIP body limit (#17)
 - Legacy remote (#11) + prompter render (#13)
+- Episode library/editor UI (#15)
 
 ## Spec targets not measured here
 
