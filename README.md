@@ -2,7 +2,7 @@
 
 Local-first solo video production: OBS control center, synchronized teleprompter, Fire tablet remote and episode-driven cues for evergreen YouTube and Academy content.
 
-**Status:** Track A foundation — runnable mock scaffold. Real OBS / Fire hardware not verified yet.
+**Status:** Tracks A–C merged (mock path). Track D docs/e2e in progress. **Owner hardware rehearsal required before v0.1.0.**
 
 ## Development
 
@@ -27,8 +27,11 @@ Open `http://127.0.0.1:3000` (home), `/studio` (Chromebook control), `/settings`
 | `npm test` | Unit/integration tests |
 | `npm run build` | Build contracts, adapter, server, web |
 | `npm run typecheck` | TypeScript across workspaces |
+| `npm run test:e2e` | Playwright mock smoke (Chromium) |
 
-Demo mode uses the mock OBS adapter (`OBS_MOCK=true`). Live OBS WebSocket wiring is Track B (#3).
+Demo mode uses the mock OBS adapter (`OBS_MOCK=true`). Set `OBS_MOCK=false` for live OBS on the Mac.
+
+Setup: [docs/setup/README.md](docs/setup/README.md). Tests: [docs/TEST_REPORT.md](docs/TEST_REPORT.md). Release: [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
 
 Upstream reuse decisions: [docs/adr/0001-reuse.md](docs/adr/0001-reuse.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
