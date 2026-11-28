@@ -1,9 +1,16 @@
+import { createObsAdapter } from '@laos/obs-adapter';
 import { loadConfig } from './config.js';
 import { buildApp, attachSocket } from './app.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const ctx = await buildApp(config);
+  const obs = createObsAdapter({
+    mock: config.obsMock,
+    host: config.obsHost,
+    port: config.obsPort,
+    password: config.obsPassword,
+  });
+  const ctx = await buildApp(config, { obs });
   await ctx.app.listen({ host: config.host, port: config.port });
   await attachSocket(ctx, config);
 

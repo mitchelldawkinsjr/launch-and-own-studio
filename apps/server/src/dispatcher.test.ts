@@ -1,0 +1,98 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { afterEach, describe, expect, it } from 'vitest';
+import { MockObsAdapter } from '@laos/obs-adapter';
+import { openDatabase } from './db.js';
+import { StateStore } from './state-store.js';
+import { CommandDispatcher } from './dispatcher.js';
+
+describe('CommandDispatcher OBS workflow', () => {
+  let dataDir: string | undefined;
+
+  afterEach(() => {
+    if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it('runs recording workflow with stop confirmation and dedupes command ids', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-disp-'));
+    const db = openDatabase(join(dataDir, 't.sqlite'));
+    const store = new StateStore();
+    const obs = new MockObsAdapter();
+    await obs.connect();
+    store.applyObsSnapshot(obs.getSnapshot());
+    const dispatcher = new CommandDispatcher(store, obs, db);
+    const deviceId = 'dev1';
+
+    const startId = randomUUID();
+    const start = await dispatcher.dispatch({
+      deviceId,
+      role: 'studio',
+      raw: { commandId: startId, type: 'record.start', payload: {} },
+    });
+    expect(start.status).toBe('applied');
+    expect(store.get().obs.recordingActive).toBe(true);
+
+    const dup = await dispatcher.dispatch({
+      deviceId,
+      role: 'studio',
+      raw: { commandId: startId, type: 'record.start', payload: {} },
+    });
+    expect(dup.message).toBe('deduped');
+
+    const stopId = randomUUID();
+    const stop1 = await dispatcher.dispatch({
+      deviceId,
+      role: 'studio',
+      raw: { commandId: stopId, type: 'record.stop', payload: {} },
+    });
+    expect(stop1.confirmationToken).toBeTruthy();
+    expect(store.get().obs.recordingActive).toBe(true);
+
+    const stop2 = await dispatcher.dispatch({
+      deviceId,
+      role: 'studio',
+      raw: {
+        commandId: randomUUID(),
+        type: 'record.stop',
+        payload: {},
+        confirmationToken: stop1.confirmationToken,
+      },
+    });
+    expect(stop2.status).toBe('applied');
+    expect(store.get().obs.recordingActive).toBe(false);
+
+    // External scene change observed without adopting recording
+    await obs.setCurrentProgramScene('Slides');
+    store.applyObsSnapshot(obs.getSnapshot());
+    expect(store.get().obs.currentScene).toBe('Slides');
+    expect(store.get().obs.recordingActive).toBe(false);
+
+    db.close();
+  });
+
+  it('rejects unavailable mapped scene', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-disp-'));
+    const db = openDatabase(join(dataDir, 't.sqlite'));
+    db.raw
+      .prepare(
+        `INSERT INTO scene_mappings (key, obs_scene_name) VALUES ('camera', 'Does Not Exist')
+         ON CONFLICT(key) DO UPDATE SET obs_scene_name = excluded.obs_scene_name`,
+      )
+      .run();
+    const store = new StateStore();
+    const obs = new MockObsAdapter();
+    await obs.connect();
+    store.applyObsSnapshot(obs.getSnapshot());
+    const dispatcher = new CommandDispatcher(store, obs, db);
+    const result = await dispatcher.dispatch({
+      deviceId: 'dev1',
+      role: 'studio',
+      raw: { commandId: randomUUID(), type: 'scene.set', payload: { sceneKey: 'camera' } },
+    });
+    expect(result.status).toBe('rejected');
+    expect(result.errorCode).toBe('scene_unavailable');
+    db.close();
+  });
+});

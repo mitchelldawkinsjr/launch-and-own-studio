@@ -54,14 +54,17 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
   await app.register(cookie);
 
   const here = dirname(fileURLToPath(import.meta.url));
-  const staticRoot = [join(here, 'static'), join(here, '../static')].find((p) =>
-    existsSync(join(p, 'index.html')),
-  );
+  const staticRoot = [
+    join(here, '../../web/dist'),
+    join(here, '../../../apps/web/dist'),
+    join(here, 'static'),
+    join(here, '../static'),
+  ].find((p) => existsSync(join(p, 'index.html')));
   if (staticRoot) {
     await app.register(fastifyStatic, {
       root: staticRoot,
       prefix: '/',
-      decorateReply: false,
+      wildcard: false,
     });
   }
 
@@ -188,18 +191,57 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     return reply.code(status).send(result);
   });
 
-  app.get('/api/settings', { preHandler: requireAuth(['admin']) }, async () => ({
+  app.get('/api/settings', { preHandler: requireAuth(['admin', 'studio']) }, async () => ({
     lanMode: config.lanMode,
     obsMock: config.obsMock,
+    obsConnected: store.get().obs.connected,
+    obsScenes: store.get().obs.scenes,
+    obsInputs: Object.keys(store.get().obs.inputMute),
     sceneMappings: Object.fromEntries(
       (
-        db.raw.prepare(`SELECT key, obs_scene_name FROM scene_mappings`).all() as {
+        db.raw.prepare(`SELECT key, obs_scene_name FROM scene_mappings`).all() as unknown as {
           key: string;
           obs_scene_name: string;
         }[]
       ).map((r) => [r.key, r.obs_scene_name]),
     ),
   }));
+
+  app.put('/api/settings', { preHandler: requireAuth(['admin']) }, async (request, reply) => {
+    const body = request.body as {
+      sceneMappings?: Record<string, string>;
+      micInputName?: string;
+    };
+    if (body.sceneMappings) {
+      for (const [key, name] of Object.entries(body.sceneMappings)) {
+        if (typeof name !== 'string' || name.length > 200) {
+          return reply.code(400).send({ error: 'invalid_mapping' });
+        }
+        db.raw
+          .prepare(
+            `INSERT INTO scene_mappings (key, obs_scene_name) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET obs_scene_name = excluded.obs_scene_name`,
+          )
+          .run(key, name);
+      }
+    }
+    if (body.micInputName != null) {
+      db.putSetting('mic_input_name', body.micInputName);
+    }
+    return { ok: true };
+  });
+
+  app.post('/api/settings/obs-test', { preHandler: requireAuth(['admin']) }, async () => {
+    const snap = obs.getSnapshot();
+    return {
+      connected: snap.connected,
+      stale: snap.stale,
+      scenes: snap.scenes,
+      inputs: snap.inputs,
+      currentScene: snap.currentScene,
+      recordingActive: snap.recordingActive,
+    };
+  });
 
   app.post('/api/devices/:id/revoke', { preHandler: requireAuth(['admin']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
@@ -224,6 +266,16 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
         `INSERT OR IGNORE INTO scene_mappings (key, obs_scene_name) VALUES (?, ?)`,
       )
       .run(key, name);
+  }
+
+  // SPA fallback for React routes (after API routes)
+  if (staticRoot) {
+    app.setNotFoundHandler((request, reply) => {
+      if (request.url.startsWith('/api') || request.url.startsWith('/socket.io')) {
+        return reply.code(404).send({ error: 'not_found' });
+      }
+      return reply.sendFile('index.html');
+    });
   }
 
   return {

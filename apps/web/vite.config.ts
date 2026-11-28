@@ -17,4 +17,5 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
   },
+  // SPA routes served by Fastify not-found → index.html in production
 });

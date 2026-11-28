@@ -11,7 +11,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @laos/contracts -w @laos/obs-adapter -w @laos/server -w @laos/web",
+    "build": "npm run build -w @laos/contracts -w @laos/obs-adapter -w @laos/web -w @laos/server",
     "dev": "npm run dev -w @laos/server",
     "start": "npm run start -w @laos/server",
     "test": "npm run test -w @laos/contracts -w @laos/obs-adapter -w @laos/server",
