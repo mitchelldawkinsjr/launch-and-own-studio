@@ -14,6 +14,15 @@ import { PairingService } from './pairing.js';
 import { StateStore } from './state-store.js';
 import { CommandDispatcher } from './dispatcher.js';
 import { extractBearerOrCookie, hostAllowed, originAllowed } from './security.js';
+import {
+  getEpisode,
+  importSampleEpisode,
+  importZipBuffer,
+  listEpisodes,
+  saveEpisode,
+} from './episodes.js';
+import { parseEpisodeJson } from '@laos/episode';
+import { isOverlayExpired, toPublicOverlay } from '@laos/overlay';
 
 const SESSION_COOKIE = 'laos_session';
 
@@ -65,6 +74,18 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
       root: staticRoot,
       prefix: '/',
       wildcard: false,
+    });
+  }
+  const remoteRoot = [
+    join(here, 'remote'),
+    join(here, '../remote'),
+    join(here, '../../remote'),
+  ].find((p) => existsSync(join(p, 'index.html')));
+  if (remoteRoot) {
+    await app.register(fastifyStatic, {
+      root: remoteRoot,
+      prefix: '/remote/',
+      decorateReply: false,
     });
   }
 
@@ -249,6 +270,128 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     if (!ok) return reply.code(404).send({ error: 'not_found' });
     return { ok: true };
   });
+
+  app.get('/api/episodes', { preHandler: requireAuth() }, async () => listEpisodes(db));
+
+  app.get('/api/episodes/:id', { preHandler: requireAuth() }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const ep = getEpisode(db, id);
+    if (!ep) return reply.code(404).send({ error: 'not_found' });
+    return ep;
+  });
+
+  app.post('/api/episodes', { preHandler: requireAuth(['admin', 'studio']) }, async (request, reply) => {
+    try {
+      const episode = parseEpisodeJson(request.body);
+      if (store.get().obs.recordingActive) {
+        return reply.code(409).send({ error: 'recording_active' });
+      }
+      saveEpisode(db, episode);
+      return episode;
+    } catch (err) {
+      return reply.code(400).send({
+        error: 'invalid_episode',
+        message: err instanceof Error ? err.message : 'invalid',
+      });
+    }
+  });
+
+  app.post('/api/episodes/sample', { preHandler: requireAuth(['admin', 'studio']) }, async () => {
+    return importSampleEpisode(db);
+  });
+
+  app.post('/api/episodes/import', { preHandler: requireAuth(['admin', 'studio']) }, async (request, reply) => {
+    const body = request.body;
+    if (!(body instanceof Uint8Array) && !Buffer.isBuffer(body)) {
+      // JSON clients may send base64
+      const as = body as { zipBase64?: string };
+      if (!as?.zipBase64) return reply.code(400).send({ error: 'zip_required' });
+      try {
+        const buf = Buffer.from(as.zipBase64, 'base64');
+        const ep = await importZipBuffer(db, buf);
+        return ep;
+      } catch (err) {
+        return reply.code(400).send({
+          error: 'import_failed',
+          message: err instanceof Error ? err.message : 'failed',
+        });
+      }
+    }
+    try {
+      const ep = await importZipBuffer(db, new Uint8Array(body as Buffer));
+      return ep;
+    } catch (err) {
+      return reply.code(400).send({
+        error: 'import_failed',
+        message: err instanceof Error ? err.message : 'failed',
+      });
+    }
+  });
+
+  app.get('/api/episodes/:id/export', { preHandler: requireAuth() }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const ep = getEpisode(db, id);
+    if (!ep) return reply.code(404).send({ error: 'not_found' });
+    return ep;
+  });
+
+  /** Read-only public overlay for OBS browser source (loopback-oriented). */
+  app.get('/api/overlay/public', async (request, reply) => {
+    const host = request.headers.host?.split(':')[0];
+    if (host !== '127.0.0.1' && host !== 'localhost' && !config.lanMode) {
+      return reply.code(403).send({ error: 'loopback_or_lan_only' });
+    }
+    const snap = store.get();
+    if (isOverlayExpired(snap.overlay)) {
+      store.update((d) => {
+        d.overlay.visible = false;
+        d.overlay.kind = null;
+        d.overlay.payload = null;
+        d.overlay.expiresAt = null;
+      });
+    }
+    const diy = db.getSetting('diy_url') ?? undefined;
+    const price = Number(db.getSetting('offer_price') ?? 299);
+    return toPublicOverlay(store.get().overlay, store.get().revision, {
+      diyUrl: diy,
+      offerPrice: price,
+    });
+  });
+
+  app.get('/api/sessions/:id/chapters.txt', { preHandler: requireAuth() }, async (request) => {
+    const { id } = request.params as { id: string };
+    const rows = db.raw
+      .prepare(
+        `SELECT title, recording_offset_ms FROM markers WHERE session_id = ? AND type = 'chapter' ORDER BY recording_offset_ms`,
+      )
+      .all(id) as unknown as { title: string; recording_offset_ms: number }[];
+    const lines = ['00:00 Intro'];
+    for (const row of rows) {
+      const total = Math.floor(row.recording_offset_ms / 1000);
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      const ts =
+        h > 0
+          ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+          : `${m}:${String(s).padStart(2, '0')}`;
+      lines.push(`${ts} ${row.title}`);
+    }
+    return lines.join('\n');
+  });
+
+  // Overlay auto-hide ticker
+  setInterval(() => {
+    const snap = store.get();
+    if (isOverlayExpired(snap.overlay)) {
+      store.update((d) => {
+        d.overlay.visible = false;
+        d.overlay.kind = null;
+        d.overlay.payload = null;
+        d.overlay.expiresAt = null;
+      });
+    }
+  }, 500);
 
   // Seed default scene mappings once
   for (const [key, name] of Object.entries({
