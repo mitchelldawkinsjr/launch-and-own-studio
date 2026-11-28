@@ -16,6 +16,6 @@
     "start": "npm run start -w @laos/server",
     "test": "npm run test -w @laos/contracts -w @laos/obs-adapter -w @laos/server",
     "typecheck": "npm run typecheck -w @laos/contracts -w @laos/obs-adapter -w @laos/server -w @laos/web",
-    "lint": "npm run typecheck"
+    "lint": "npm run build -w @laos/contracts -w @laos/obs-adapter && npm run typecheck"
   }
 }
