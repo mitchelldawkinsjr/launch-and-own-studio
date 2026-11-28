@@ -72,9 +72,10 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     }
   }, 250);
 
+  // Spec ZIP max 25 MiB compressed; base64 JSON wrapper needs ~4/3 overhead → 36 MiB.
   const app = Fastify({
     logger: false,
-    bodyLimit: 1_048_576,
+    bodyLimit: 36 * 1024 * 1024,
   });
   await app.register(cookie);
 
