@@ -1,0 +1,17 @@
+.presenter-display { height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: #000; }
+.presenter-header { display:flex; justify-content:space-between; align-items:center; gap:8px; padding: 8px 12px; color:#ddd; }
+.presenter-header a { color:#ccc; align-self:center; }
+.presenter-status { display:block; color:#9aa3b2; font-size:.85rem; margin-top:3px; }
+.presenter-note, .presenter-error { margin:0; padding:6px 12px; font-size:.85rem; color:#d8b97a; background:#18140b; overflow-wrap:anywhere; }
+.presenter-error { color:#ff9e9e; background:#241015; }
+.presenter-reading { flex:1; min-height:0; overflow:auto; scrollbar-width:none; position:relative; }
+.presenter-reading::-webkit-scrollbar { display:none; }
+.presenter-display .prompter-column { margin:0 auto; padding-top: 12vh; padding-bottom: 75vh; }
+.presenter-display .prompter-text { margin:0; overflow-wrap:anywhere; line-height:1.35; font-family: system-ui,sans-serif; }
+.presenter-controls { flex-shrink:0; padding:6px 12px; background:#10131a; }
+.presenter-controls .row, .presenter-settings { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.presenter-settings { padding-top:6px; }
+.presenter-settings label { font-size:.8rem; display:flex; align-items:center; gap:5px; }
+.presenter-settings select { min-height:34px; max-width:180px; }
+.presenter-display.compact .presenter-controls button, .presenter-display.compact .presenter-header button { min-height:34px; padding:4px 10px; }
+@media(max-height:500px){ .presenter-controls button,.presenter-header button{min-height:34px;padding:4px 10px;} .presenter-header {padding:4px 8px;} }
