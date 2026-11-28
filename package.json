@@ -14,7 +14,8 @@
     "build": "npm run build -w @laos/contracts -w @laos/obs-adapter -w @laos/prompter-engine -w @laos/episode -w @laos/cue-engine -w @laos/overlay -w @laos/web -w @laos/server",
     "dev": "npm run dev -w @laos/server",
     "start": "npm run start -w @laos/server",
-    "test": "npm run test -w @laos/contracts -w @laos/obs-adapter -w @laos/prompter-engine -w @laos/episode -w @laos/cue-engine -w @laos/overlay -w @laos/server",
+    "test": "npm run test -w @laos/contracts -w @laos/obs-adapter -w @laos/prompter-engine -w @laos/episode -w @laos/cue-engine -w @laos/overlay -w @laos/server && npm run test:remote",
+    "test:remote": "node --test apps/remote/remote.test.cjs",
     "test:e2e": "playwright test",
     "typecheck": "npm run typecheck -w @laos/contracts -w @laos/obs-adapter -w @laos/prompter-engine -w @laos/episode -w @laos/cue-engine -w @laos/overlay -w @laos/server -w @laos/web",
     "lint": "npm run build -w @laos/contracts -w @laos/obs-adapter -w @laos/prompter-engine -w @laos/episode -w @laos/cue-engine -w @laos/overlay && npm run typecheck"
