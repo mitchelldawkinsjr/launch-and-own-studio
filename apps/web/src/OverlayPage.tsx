@@ -3,9 +3,7 @@ import { PublicOverlayPayloadSchema, type PublicOverlayPayload } from '@laos/con
 import { qrMatrix } from './overlay-qr';
 import './OverlayPage.css';
 
-function QrGraphic({ value }: { value: string }) {
-  const matrix = useMemo(() => qrMatrix(value), [value]);
-  if (!matrix) return null;
+function QrGraphic({ matrix }: { matrix: boolean[][] }) {
   const size = matrix.length + 8;
   const path = matrix.flatMap((row, y) => row.flatMap((on, x) =>
     on ? ['M' + (x + 4) + ' ' + (y + 4) + 'h1v1h-1z'] : []
@@ -59,11 +57,12 @@ export function OverlayPage() {
     };
   }, []);
 
+  const matrix = useMemo(() => payload?.url ? qrMatrix(payload.url) : null, [payload?.url]);
   if (!payload?.visible || !payload.kind) return <div className="capture-layer" aria-hidden="true"/>;
   const kind = payload.kind;
   const title = payload.title || ({ lowerThird: 'Launch & Own Academy', cta: 'Launch your website', qr: 'Scan to get started', subscribe: 'Subscribe for more tutorials' }[kind]);
   const subtitle = payload.subtitle || ({ lowerThird: 'Build it. Launch it. Own it.', cta: 'Free DIY option available', qr: 'Open the Launch & Own website', subscribe: 'Build and launch your own website' }[kind]);
-  const url = payload.url && qrMatrix(payload.url) ? payload.url : null;
+  const url = matrix ? payload.url : null;
   return <div className="capture-layer">
     <div className={'capture-card capture-' + kind} data-overlay={kind}>
       <div className="capture-copy">
@@ -72,7 +71,7 @@ export function OverlayPage() {
         <div className="capture-subtitle">{subtitle}</div>
         {url && (kind === 'cta' || kind === 'qr') && <div className="capture-url">{url}</div>}
       </div>
-      {url && (kind === 'cta' || kind === 'qr') && <QrGraphic value={url}/>}
+      {url && matrix && (kind === 'cta' || kind === 'qr') && <QrGraphic matrix={matrix}/>}
     </div>
   </div>;
 }
