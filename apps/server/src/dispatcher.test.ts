@@ -95,4 +95,41 @@ describe('CommandDispatcher OBS workflow', () => {
     expect(result.errorCode).toBe('scene_unavailable');
     db.close();
   });
+
+  it('persists chapter markers only on owned recording and rejects otherwise', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-disp-'));
+    const db = openDatabase(join(dataDir, 't.sqlite'));
+    const store = new StateStore();
+    const obs = new MockObsAdapter();
+    await obs.connect();
+    store.applyObsSnapshot(obs.getSnapshot());
+    const dispatcher = new CommandDispatcher(store, obs, db);
+
+    const denied = await dispatcher.dispatch({
+      deviceId: 'dev1',
+      role: 'studio',
+      raw: { commandId: randomUUID(), type: 'chapter.add', payload: { title: 'Nope' } },
+    });
+    expect(denied.status).toBe('rejected');
+    expect(denied.errorCode).toBe('no_owned_recording');
+
+    await dispatcher.dispatch({
+      deviceId: 'dev1',
+      role: 'studio',
+      raw: { commandId: randomUUID(), type: 'record.start', payload: {} },
+    });
+    const added = await dispatcher.dispatch({
+      deviceId: 'dev1',
+      role: 'studio',
+      raw: { commandId: randomUUID(), type: 'chapter.add', payload: { title: 'Demo' } },
+    });
+    expect(added.status).toBe('applied');
+    const count = (
+      db.raw.prepare(`SELECT COUNT(*) AS c FROM markers WHERE type = 'chapter'`).get() as {
+        c: number | bigint;
+      }
+    ).c;
+    expect(Number(count)).toBe(1);
+    db.close();
+  });
 });

@@ -10,8 +10,13 @@ export function hostAllowed(hostHeader: string | undefined, config: AppConfig): 
   return false;
 }
 
+export function isLoopbackIp(ip: string | undefined | null): boolean {
+  if (!ip) return false;
+  const cleaned = ip.replace(/^::ffff:/, '');
+  return cleaned === '127.0.0.1' || cleaned === '::1' || cleaned === 'localhost';
+}
+
 export function originAllowed(origin: string | undefined, config: AppConfig, requestHost: string): boolean {
-  // Same-origin browser requests may omit Origin for some GETs; POST/socket must check.
   if (!origin) return true;
   try {
     const url = new URL(origin);
@@ -20,10 +25,8 @@ export function originAllowed(origin: string | undefined, config: AppConfig, req
       url.hostname === '127.0.0.1' ||
       url.hostname === 'localhost';
     if (!allowed) return false;
-    // Prefer matching the request Host when present
     const reqHost = requestHost.split(':')[0]?.toLowerCase();
     if (reqHost && url.hostname.toLowerCase() !== reqHost) {
-      // Allow localhost <-> 127.0.0.1 equivalence
       const local = new Set(['localhost', '127.0.0.1', '::1']);
       if (!(local.has(url.hostname.toLowerCase()) && local.has(reqHost))) {
         return false;
@@ -35,9 +38,7 @@ export function originAllowed(origin: string | undefined, config: AppConfig, req
   }
 }
 
-export function extractBearerOrCookie(
-  request: FastifyRequest,
-): string | null {
+export function extractBearerOrCookie(request: FastifyRequest): string | null {
   const header = request.headers.authorization;
   if (header?.startsWith('Bearer ')) {
     return header.slice('Bearer '.length).trim();
@@ -45,4 +46,25 @@ export function extractBearerOrCookie(
   const cookie = (request as FastifyRequest & { cookies?: Record<string, string> }).cookies
     ?.laos_session;
   return cookie ?? null;
+}
+
+/** Simple in-memory pairing attempt limiter by client IP. */
+export class PairAttemptLimiter {
+  private hits = new Map<string, { count: number; resetAt: number }>();
+
+  constructor(
+    private maxAttempts = 20,
+    private windowMs = 60_000,
+  ) {}
+
+  allow(ip: string): boolean {
+    const now = Date.now();
+    const row = this.hits.get(ip);
+    if (!row || row.resetAt < now) {
+      this.hits.set(ip, { count: 1, resetAt: now + this.windowMs });
+      return true;
+    }
+    row.count += 1;
+    return row.count <= this.maxAttempts;
+  }
 }

@@ -12,19 +12,45 @@ export function resetCueDedupe(): void {
   seen.clear();
 }
 
-export const cueEngine: CueEngine = {
+function executionIdFor(sectionId: string, visit: number): string {
+  return `${sectionId}:${visit}`;
+}
+
+export function filterCuesForMode(cues: Cue[], mode: CueMode): Cue[] {
+  if (mode === 'manual') return [];
+  if (mode === 'automatic') {
+    return cues.filter((c) => !AUTOMATIC_CUE_DENYLIST.has(c.type));
+  }
+  return [...cues];
+}
+
+export const cueEngine: CueEngine & {
+  peek(args: {
+    sectionId: string;
+    visit: number;
+    cues: Cue[];
+    mode: CueMode;
+  }): CueExecutionPlan | null;
+} = {
   planForSection({ sectionId, visit, cues, mode }) {
     if (mode === 'manual') return null;
-    const executionId = `${sectionId}:${visit}`;
+    const executionId = executionIdFor(sectionId, visit);
     if (seen.has(executionId)) return null;
     seen.add(executionId);
-
-    let list: Cue[] = [...cues];
-    if (mode === 'automatic') {
-      list = list.filter((c) => !AUTOMATIC_CUE_DENYLIST.has(c.type));
-    }
-    // Assisted: return plan for explicit Apply; automatic: same allowlisted set
+    const list = filterCuesForMode(cues, mode);
     return { executionId, sectionId, visit, cues: list } satisfies CueExecutionPlan;
+  },
+  /** Non-consuming preview for UI; does not mark visit as applied. */
+  peek({ sectionId, visit, cues, mode }) {
+    if (mode === 'manual') return null;
+    const executionId = executionIdFor(sectionId, visit);
+    if (seen.has(executionId)) return null;
+    return {
+      executionId,
+      sectionId,
+      visit,
+      cues: filterCuesForMode(cues, mode),
+    };
   },
 };
 
