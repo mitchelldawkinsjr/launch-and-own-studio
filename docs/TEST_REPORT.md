@@ -19,7 +19,7 @@ Main head at report time: see latest merge on `main`
 | `apps/remote` (`node --test`) | **3 passed** |
 | **Unit/integration + remote** | **36 passed** |
 | `npm run build` / `typecheck` | passed |
-| Playwright `npm run test:e2e` | **4 passed** (auth, overlay, sample episode) |
+| Playwright `npm run test:e2e` | **6 passed** (smoke + transparent QR overlay) |
 | `npm run measure:latency` | mock inject: p95 **4.87 ms** / 100 samples (pass &lt; 300); **not live OBS** |
 
 ## Merged software tracks
@@ -28,7 +28,8 @@ Main head at report time: see latest merge on `main`
 - #12 server gaps (#14) + ZIP body limit (#17)
 - Legacy remote (#11) + prompter render (#13)
 - Episode library/editor UI (#15)
-- #5 agent prep: `docs/REHEARSAL.md`, setup polish, expanded mock coverage
+- #5 agent prep: `docs/REHEARSAL.md`, setup polish, expanded mock coverage (#21)
+- Transparent OBS overlay + local QR (#20)
 
 ## Spec targets not measured here
 
