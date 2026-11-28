@@ -18,7 +18,7 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:3000`. Use **Bootstrap local admin** (or `GET /api/bootstrap` on loopback) to obtain a session token. Default bind is loopback; set `LAN_MODE=true` only on trusted private LAN. OBS credentials stay in `.env` on the Mac only — see `.env.example`.
+Open `http://127.0.0.1:3000` (home), `/studio` (Chromebook control), `/settings` (OBS mapping). Use **Bootstrap local admin** (or `GET /api/bootstrap` on loopback) to obtain a session token. Default bind is loopback; set `LAN_MODE=true` only on trusted private LAN. OBS credentials stay in `.env` on the Mac only — see `.env.example`. Set `OBS_MOCK=false` for live OBS WebSocket (owner Mac verification still required).
 
 | Script | Purpose |
 |---|---|

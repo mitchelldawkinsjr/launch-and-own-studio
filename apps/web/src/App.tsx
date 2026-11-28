@@ -1,54 +1,56 @@
-import { useEffect, useState } from 'react';
+import { Link, Route, Routes } from 'react-router-dom';
+import { useState } from 'react';
 import type { StateSnapshot } from '@laos/contracts';
+import { bootstrapAdmin, fetchState, setToken } from './api';
+import { StudioPage } from './StudioPage';
+import { SettingsPage } from './SettingsPage';
 
-export function App() {
-  const [token, setToken] = useState<string | null>(null);
+function Home() {
+  const [token, setTok] = useState<string | null>(null);
   const [state, setState] = useState<StateSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function bootstrap() {
     setError(null);
-    const res = await fetch('/api/bootstrap');
-    if (!res.ok) {
-      setError(`bootstrap ${res.status}`);
-      return;
+    try {
+      const data = await bootstrapAdmin();
+      setTok(data.token);
+      setToken(data.token);
+      const snap = await fetchState();
+      setState(snap);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'failed');
     }
-    const data = (await res.json()) as { token: string };
-    setToken(data.token);
   }
-
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    (async () => {
-      const res = await fetch('/api/state', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        if (!cancelled) setError(`state ${res.status}`);
-        return;
-      }
-      const snap = (await res.json()) as StateSnapshot;
-      if (!cancelled) setState(snap);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
 
   return (
     <main className="app">
       <h1>Launch &amp; Own Studio</h1>
-      <p className="lede">React/Vite scaffold — authenticated mock state for Track A.</p>
-      <button type="button" onClick={() => void bootstrap()}>
-        Bootstrap local admin
-      </button>
+      <p className="lede">Local-first control center. Open Studio on the Chromebook after bootstrap.</p>
+      <div className="row">
+        <button type="button" onClick={() => void bootstrap()}>
+          Bootstrap local admin
+        </button>
+        <Link className="button-link" to="/studio">
+          Open Studio
+        </Link>
+        <Link className="button-link" to="/settings">
+          Settings
+        </Link>
+      </div>
       {error ? <p className="error">{error}</p> : null}
-      {state ? (
-        <pre>{JSON.stringify(state, null, 2)}</pre>
-      ) : (
-        <p className="muted">No state yet.</p>
-      )}
+      {token ? <p className="muted">Session ready.</p> : null}
+      {state ? <pre>{JSON.stringify(state, null, 2)}</pre> : <p className="muted">No state yet.</p>}
     </main>
+  );
+}
+
+export function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<Home />} />
+      <Route path="/studio" element={<StudioPage />} />
+      <Route path="/settings" element={<SettingsPage />} />
+    </Routes>
   );
 }

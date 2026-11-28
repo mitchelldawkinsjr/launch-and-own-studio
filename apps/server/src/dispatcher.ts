@@ -41,13 +41,20 @@ export class CommandDispatcher {
   private obsQueue: Promise<void> = Promise.resolve();
   private stopConfirm: StopConfirmation | null = null;
   private recordingGeneration = 0;
-  private sceneMap = { ...DEFAULT_SCENE_MAP };
 
   constructor(
     private store: StateStore,
     private obs: ObsAdapter,
     private db: Db,
   ) {}
+
+  loadSceneMap(): Record<string, string> {
+    const rows = this.db.raw
+      .prepare(`SELECT key, obs_scene_name FROM scene_mappings`)
+      .all() as unknown as { key: string; obs_scene_name: string }[];
+    if (rows.length === 0) return { ...DEFAULT_SCENE_MAP };
+    return Object.fromEntries(rows.map((r) => [r.key, r.obs_scene_name]));
+  }
 
   async dispatch(args: {
     deviceId: string;
@@ -122,9 +129,17 @@ export class CommandDispatcher {
     switch (command.type) {
       case 'scene.set': {
         const payload = SceneSetPayloadSchema.parse(command.payload);
-        const obsName = this.sceneMap[payload.sceneKey];
+        const sceneMap = this.loadSceneMap();
+        const obsName = sceneMap[payload.sceneKey];
         if (!obsName) {
           return this.reject(command, 'unmapped_scene', `No mapping for ${payload.sceneKey}`);
+        }
+        if (!this.store.get().obs.scenes.includes(obsName)) {
+          return this.reject(
+            command,
+            'scene_unavailable',
+            `OBS scene "${obsName}" is not available`,
+          );
         }
         await this.enqueueObs(() => this.obs.setCurrentProgramScene(obsName));
         this.store.applyObsSnapshot(this.obs.getSnapshot());
