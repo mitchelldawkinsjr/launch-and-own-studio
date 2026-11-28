@@ -16,6 +16,7 @@ Derived from `docs/MVP_SPEC.md` §10. **Owner sign-off required before tagging.*
 - [x] Playwright e2e smoke (see `tests/e2e`; wired in CI)
 - [x] Legacy remote Node tests (`npm run test:remote`)
 - [x] Episode ZIP import/export UI + server validation
+- [x] Episode library editor (sections, cues, JSON/ZIP package UI)
 - [ ] Project SPDX license chosen by owner (not by agents)
 
 ## Owner physical gate (blocking)
