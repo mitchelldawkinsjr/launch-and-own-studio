@@ -13,8 +13,15 @@ import { openDatabase, type Db } from './db.js';
 import { PairingService } from './pairing.js';
 import { StateStore } from './state-store.js';
 import { CommandDispatcher } from './dispatcher.js';
-import { extractBearerOrCookie, hostAllowed, originAllowed } from './security.js';
 import {
+  extractBearerOrCookie,
+  hostAllowed,
+  isLoopbackIp,
+  originAllowed,
+  PairAttemptLimiter,
+} from './security.js';
+import {
+  exportZipBuffer,
   getEpisode,
   importSampleEpisode,
   importZipBuffer,
@@ -23,6 +30,7 @@ import {
 } from './episodes.js';
 import { parseEpisodeJson } from '@laos/episode';
 import { isOverlayExpired, toPublicOverlay } from '@laos/overlay';
+import { formatChaptersTxt, listChapterMarkers } from './sessions.js';
 
 const SESSION_COOKIE = 'laos_session';
 
@@ -55,6 +63,14 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
   const pairing = new PairingService(db);
   const adminBootstrap = pairing.ensureLocalAdmin();
   const dispatcher = new CommandDispatcher(store, obs, db);
+  const pairLimiter = new PairAttemptLimiter();
+
+  // Keep server-side cursor materialization while playing (end-of-section pause).
+  setInterval(() => {
+    if (store.get().prompter.playing) {
+      dispatcher.materializeCursor();
+    }
+  }, 250);
 
   const app = Fastify({
     logger: false,
@@ -127,15 +143,17 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     lanMode: config.lanMode,
   }));
 
-  /** Dev/bootstrap: returns local admin token once per DB if header matches bootstrap. */
+  /** Dev/bootstrap: loopback Host + client IP only. */
   app.get('/api/bootstrap', async (request, reply) => {
     if (!hostAllowed(request.headers.host, config)) {
       return reply.code(400).send({ error: 'invalid_host' });
     }
-    // Only on loopback
     const host = request.headers.host?.split(':')[0];
     if (host !== '127.0.0.1' && host !== 'localhost') {
       return reply.code(403).send({ error: 'loopback_only' });
+    }
+    if (!isLoopbackIp(request.ip) && !isLoopbackIp(request.socket.remoteAddress)) {
+      return reply.code(403).send({ error: 'loopback_ip_only' });
     }
     return {
       deviceId: adminBootstrap.deviceId,
@@ -148,6 +166,10 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
   app.post('/api/pair', async (request, reply) => {
     if (!originAllowed(request.headers.origin, config, request.headers.host ?? '')) {
       return reply.code(403).send({ error: 'invalid_origin' });
+    }
+    const ip = request.ip || request.socket.remoteAddress || 'unknown';
+    if (!pairLimiter.allow(ip)) {
+      return reply.code(429).send({ error: 'rate_limited' });
     }
     const body = request.body as { code?: string };
     if (!body?.code || typeof body.code !== 'string') {
@@ -296,19 +318,24 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     }
   });
 
-  app.post('/api/episodes/sample', { preHandler: requireAuth(['admin', 'studio']) }, async () => {
+  app.post('/api/episodes/sample', { preHandler: requireAuth(['admin', 'studio']) }, async (_request, reply) => {
+    if (store.get().obs.recordingActive) {
+      return reply.code(409).send({ error: 'recording_active' });
+    }
     return importSampleEpisode(db);
   });
 
   app.post('/api/episodes/import', { preHandler: requireAuth(['admin', 'studio']) }, async (request, reply) => {
+    if (store.get().obs.recordingActive) {
+      return reply.code(409).send({ error: 'recording_active' });
+    }
     const body = request.body;
     if (!(body instanceof Uint8Array) && !Buffer.isBuffer(body)) {
-      // JSON clients may send base64
       const as = body as { zipBase64?: string };
       if (!as?.zipBase64) return reply.code(400).send({ error: 'zip_required' });
       try {
         const buf = Buffer.from(as.zipBase64, 'base64');
-        const ep = await importZipBuffer(db, buf);
+        const ep = await importZipBuffer(db, buf, config.dataDir);
         return ep;
       } catch (err) {
         return reply.code(400).send({
@@ -318,7 +345,7 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
       }
     }
     try {
-      const ep = await importZipBuffer(db, new Uint8Array(body as Buffer));
+      const ep = await importZipBuffer(db, new Uint8Array(body as Buffer), config.dataDir);
       return ep;
     } catch (err) {
       return reply.code(400).send({
@@ -330,16 +357,28 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
 
   app.get('/api/episodes/:id/export', { preHandler: requireAuth() }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const format = (request.query as { format?: string }).format ?? 'json';
+    if (format === 'zip') {
+      const zip = await exportZipBuffer(db, id);
+      if (!zip) return reply.code(404).send({ error: 'not_found' });
+      return reply
+        .header('content-type', 'application/zip')
+        .header('content-disposition', `attachment; filename="${id}.zip"`)
+        .send(Buffer.from(zip));
+    }
     const ep = getEpisode(db, id);
     if (!ep) return reply.code(404).send({ error: 'not_found' });
     return ep;
   });
 
-  /** Read-only public overlay for OBS browser source (loopback-oriented). */
+  /** Read-only public overlay — loopback only (OBS on Mac). */
   app.get('/api/overlay/public', async (request, reply) => {
     const host = request.headers.host?.split(':')[0];
-    if (host !== '127.0.0.1' && host !== 'localhost' && !config.lanMode) {
-      return reply.code(403).send({ error: 'loopback_or_lan_only' });
+    if (host !== '127.0.0.1' && host !== 'localhost') {
+      return reply.code(403).send({ error: 'loopback_only' });
+    }
+    if (!isLoopbackIp(request.ip) && !isLoopbackIp(request.socket.remoteAddress)) {
+      return reply.code(403).send({ error: 'loopback_ip_only' });
     }
     const snap = store.get();
     if (isOverlayExpired(snap.overlay)) {
@@ -358,26 +397,10 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     });
   });
 
-  app.get('/api/sessions/:id/chapters.txt', { preHandler: requireAuth() }, async (request) => {
+  app.get('/api/sessions/:id/chapters.txt', { preHandler: requireAuth() }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const rows = db.raw
-      .prepare(
-        `SELECT title, recording_offset_ms FROM markers WHERE session_id = ? AND type = 'chapter' ORDER BY recording_offset_ms`,
-      )
-      .all(id) as unknown as { title: string; recording_offset_ms: number }[];
-    const lines = ['00:00 Intro'];
-    for (const row of rows) {
-      const total = Math.floor(row.recording_offset_ms / 1000);
-      const h = Math.floor(total / 3600);
-      const m = Math.floor((total % 3600) / 60);
-      const s = total % 60;
-      const ts =
-        h > 0
-          ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-          : `${m}:${String(s).padStart(2, '0')}`;
-      lines.push(`${ts} ${row.title}`);
-    }
-    return lines.join('\n');
+    const text = formatChaptersTxt(listChapterMarkers(db, id));
+    return reply.type('text/plain; charset=utf-8').send(text);
   });
 
   // Overlay auto-hide ticker

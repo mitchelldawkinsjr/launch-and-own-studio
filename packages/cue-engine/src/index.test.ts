@@ -15,4 +15,13 @@ describe('cueEngine', () => {
     expect(shouldPauseForManualDemo('manual-demo')).toBe(true);
     expect(shouldPauseForManualDemo('scripted')).toBe(false);
   });
+
+  it('peek does not consume visit', () => {
+    resetCueDedupe();
+    const cues = [{ type: 'overlay.hide' as const }];
+    expect(cueEngine.peek({ sectionId: 'b', visit: 1, cues, mode: 'assisted' })?.cues).toHaveLength(1);
+    expect(cueEngine.peek({ sectionId: 'b', visit: 1, cues, mode: 'assisted' })?.cues).toHaveLength(1);
+    expect(cueEngine.planForSection({ sectionId: 'b', visit: 1, cues, mode: 'assisted' })?.cues).toHaveLength(1);
+    expect(cueEngine.peek({ sectionId: 'b', visit: 1, cues, mode: 'assisted' })).toBeNull();
+  });
 });
