@@ -1,36 +1,13 @@
-html, body {
-  margin: 0;
-  background: #111;
-  color: #f5f5f5;
-  font-family: Arial, Helvetica, sans-serif;
-}
-#status {
-  padding: 12px;
-  font-size: 18px;
-}
-.pair {
-  padding: 0 12px 12px;
-}
-.pair input {
-  min-height: 48px;
-  font-size: 20px;
-  width: 8em;
-}
-.pair button, .grid button {
-  min-height: 72px;
-  min-width: 72px;
-  font-size: 20px;
-  margin: 4px;
-}
-.grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 8px;
-  padding: 8px;
-}
-.grid button:disabled {
-  opacity: 0.4;
-}
-.stale #status {
-  color: #f0a0a0;
-}
+html, body { margin: 0; background: #111720; color: #f5f5f5; font-family: Arial, Helvetica, sans-serif; }
+h1 { font-size: 22px; margin: 12px 12px 4px; }
+#status { padding: 8px 12px; font-size: 16px; min-height: 24px; overflow-wrap: break-word; }
+.pair { padding: 0 12px 12px; }
+.pair label { display: block; margin-bottom: 6px; }
+.pair input { min-height: 48px; font-size: 20px; width: 8em; }
+.pair button, .grid button { min-height: 64px; font-size: 18px; border: 1px solid #7b8ba3; border-radius: 8px; background: #28394f; color: #fff; box-sizing: border-box; }
+.grid { display: -webkit-flex; display: flex; -webkit-flex-wrap: wrap; flex-wrap: wrap; padding: 4px; }
+.grid button { width: 31.333%; margin: 1%; min-height: 76px; }
+.grid button:nth-child(-n+3) { background: #514073; }
+.grid button:nth-child(n+7) { background: #245c53; }
+.grid button:disabled { opacity: .4; }
+@media (min-height: 550px) { .grid button { min-height: 100px; font-size: 22px; } }
