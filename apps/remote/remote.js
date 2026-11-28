@@ -1,152 +1,136 @@
-/* ES5-compatible Fire remote — XMLHttpRequest polling, no WebSocket required */
+/* ES5 presenter remote: iOS 12 Safari and Fire Silk; same-origin XHR only. */
 (function () {
-  var token = null;
-  var lastRevision = -1;
-  var wpm = 140;
-  var stale = true;
-  var pollMs = 1000;
-  var statusEl = document.getElementById('status');
+  'use strict';
+  var token = null, snapshot = null, busy = false, paired = false, timer = null;
+  var notice = '', lastSuccess = 0, timeoutMs = 4000;
+  var status = document.getElementById('status');
   var grid = document.getElementById('grid');
-  var xhrTimeout = 8000;
-
-  function setButtonsEnabled(on) {
-    var buttons = grid.getElementsByTagName('button');
-    var i;
+  var pair = document.getElementById('pair');
+  var pairButton = document.getElementById('btn-pair');
+  var play = document.getElementById('btn-play');
+  var buttons = grid.getElementsByTagName('button');
+  function hidden() { return !!(document.hidden || document.webkitHidden); }
+  function fresh() { return snapshot && Date.now() - lastSuccess < 6000 && !hidden(); }
+  function render() {
+    var s = snapshot, i, cmd, ready = paired && !busy && fresh();
+    var obs = s && s.obs, p = s && s.prompter, session = s && s.session;
+    var connected = obs && obs.connected && !obs.stale;
+    pair.style.display = paired ? 'none' : '';
+    pairButton.disabled = busy;
+    play.textContent = p && p.playing ? 'Pause' : 'Play';
     for (i = 0; i < buttons.length; i++) {
-      buttons[i].disabled = !on;
+      cmd = buttons[i].getAttribute('data-cmd');
+      buttons[i].disabled = !ready || !session || !session.sectionId ||
+        ((cmd === 'scene.set' || cmd === 'retake.add') && !connected) ||
+        (cmd === 'retake.add' && !obs.recordingActive);
     }
+    status.textContent = (notice ? notice + ' | ' : '') +
+      (!paired ? 'Pair this device' : !fresh() ? 'Disconnected / refreshing' :
+      (obs && obs.recordingActive ? 'REC' + (obs.recordingPaused ? ' PAUSED' : '') : 'Standby') +
+      ' · ' + (session && session.sectionId || 'No section') +
+      ' · ' + (p && p.playing ? 'Playing' : 'Paused') + ' · ' + (p && p.wpm || 140) + ' WPM');
   }
-
   function uuid() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-      var r = (Math.random() * 16) | 0;
-      var v = c === 'x' ? r : (r & 0x3) | 0x8;
-      return v.toString(16);
+      var n = (Math.random() * 16) | 0;
+      return (c === 'x' ? n : (n & 3) | 8).toString(16);
     });
   }
-
-  function xhr(method, url, body, cb) {
-    var req = new XMLHttpRequest();
-    var timedOut = false;
-    var timer = setTimeout(function () {
-      timedOut = true;
-      req.abort();
-      cb(new Error('timeout'), null);
-    }, xhrTimeout);
-    req.onreadystatechange = function () {
-      if (req.readyState !== 4) return;
-      clearTimeout(timer);
-      if (timedOut) return;
-      if (req.status >= 200 && req.status < 300) {
+  function request(method, url, body, cb) {
+    var req = new XMLHttpRequest(), done = false, alarm;
+    function finish(code, data) {
+      if (done) return;
+      done = true; clearTimeout(alarm); cb(code, data);
+    }
+    try {
+      req.open(method, url, true);
+      if (token) req.setRequestHeader('Authorization', 'Bearer ' + token);
+      if (body) req.setRequestHeader('Content-Type', 'application/json');
+      req.onreadystatechange = function () {
+        if (req.readyState !== 4 || done) return;
         var data = null;
-        try {
-          data = req.responseText ? JSON.parse(req.responseText) : null;
-        } catch (e) {
-          cb(e, null);
-          return;
-        }
-        cb(null, data);
-      } else {
-        cb(new Error('http ' + req.status), null);
-      }
-    };
-    req.open(method, url, true);
-    if (token) req.setRequestHeader('Authorization', 'Bearer ' + token);
-    if (body) req.setRequestHeader('Content-Type', 'application/json');
-    req.send(body || null);
+        try { data = req.responseText ? JSON.parse(req.responseText) : null; }
+        catch (e) { finish(0, null); return; }
+        finish(req.status, data);
+      };
+      alarm = setTimeout(function () {
+        if (done) return;
+        done = true; req.abort(); cb(0, null);
+      }, timeoutMs);
+      req.send(body ? JSON.stringify(body) : null);
+    } catch (e) { finish(0, null); }
   }
-
-  function refreshStatus(snap) {
-    if (!snap) return;
-    if (typeof snap.revision === 'number' && snap.revision < lastRevision) return;
-    lastRevision = snap.revision || 0;
-    stale = !(snap.obs && snap.obs.connected) || !!(snap.obs && snap.obs.stale);
-    wpm = (snap.prompter && snap.prompter.wpm) || wpm;
-    statusEl.innerHTML =
-      'rev ' +
-      lastRevision +
-      ' · ' +
-      (stale ? 'STALE' : 'ok') +
-      ' · section ' +
-      ((snap.session && snap.session.sectionId) || '—') +
-      ' · ' +
-      (snap.prompter && snap.prompter.playing ? 'playing' : 'paused') +
-      ' · ' +
-      wpm +
-      ' wpm';
-    document.body.className = stale ? 'stale' : '';
-    setButtonsEnabled(!!token && !stale);
+  function schedule(delay) {
+    clearTimeout(timer);
+    timer = setTimeout(poll, delay);
   }
-
+  function clearPair() {
+    token = null; paired = false; snapshot = null; lastSuccess = 0;
+  }
   function poll() {
-    if (!token) return;
-    xhr('GET', '/api/state', null, function (err, snap) {
-      if (err) {
-        stale = true;
-        statusEl.innerHTML = 'Poll error: ' + err.message;
-        setButtonsEnabled(false);
+    clearTimeout(timer);
+    if (busy) return;
+    busy = true; render();
+    request('GET', '/api/state', null, function (code, data) {
+      busy = false;
+      if (code === 200 && data && data.obs && data.prompter && data.session) {
+        paired = true; snapshot = data; lastSuccess = Date.now();
+      } else if (code === 401 || code === 403) {
+        clearPair();
       } else {
-        refreshStatus(snap);
+        snapshot = null;
       }
+      render();
+      schedule(hidden() ? 5000 : 1000);
     });
   }
-
-  document.getElementById('btn-pair').onclick = function () {
-    var code = document.getElementById('code').value;
-    xhr('POST', '/api/pair', JSON.stringify({ code: code }), function (err, data) {
-      if (err || !data || !data.token) {
-        statusEl.innerHTML = 'Pair failed';
-        return;
+  pairButton.onclick = function () {
+    if (busy) return;
+    var code = document.getElementById('code').value.replace(/^\s+|\s+$/g, '');
+    if (!/^\d{6}$/.test(code)) { notice = 'Enter six-digit code'; render(); return; }
+    clearTimeout(timer); busy = true; notice = ''; render();
+    request('POST', '/api/pair', { code: code }, function (http, data) {
+      busy = false;
+      if (http === 200 && data && data.token && data.role === 'remote') {
+        token = data.token; paired = true; document.getElementById('code').value = '';
+        notice = ''; poll();
+      } else {
+        clearPair(); notice = 'Pair failed: use a remote-role code'; render(); schedule(1000);
       }
-      token = data.token;
-      statusEl.innerHTML = 'Paired as ' + data.role;
-      poll();
     });
   };
-
   grid.onclick = function (ev) {
-    var t = ev.target || ev.srcElement;
-    if (!t || !t.getAttribute || !t.getAttribute('data-cmd')) return;
-    if (stale || !token) return;
-    var type = t.getAttribute('data-cmd');
-    var payload = {};
+    var el = ev.target || ev.srcElement, type, payload = {}, p;
+    while (el && el !== grid && !el.getAttribute('data-cmd')) el = el.parentNode;
+    if (!el || el === grid || el.disabled || busy || !paired || !fresh()) return;
+    type = el.getAttribute('data-cmd'); p = snapshot.prompter;
+    if (type === 'play-pause') type = p.playing ? 'prompter.pause' : 'prompter.play';
     if (type === 'prompter.setSpeed') {
-      var delta = parseInt(t.getAttribute('data-delta'), 10) || 0;
-      var next = wpm + delta;
-      if (next < 60) next = 60;
-      if (next > 240) next = 240;
-      payload.wpm = next;
+      payload.wpm = Math.max(60, Math.min(240, p.wpm + Number(el.getAttribute('data-delta'))));
     }
-    if (type === 'scene.set') {
-      payload.sceneKey = t.getAttribute('data-scene');
-    }
-    // Explicit play/pause only — never blind toggle
-    xhr(
-      'POST',
-      '/api/commands',
-      JSON.stringify({ commandId: uuid(), type: type, payload: payload, expectedRevision: lastRevision }),
-      function (err, result) {
-        if (err) {
-          statusEl.innerHTML = 'Command error';
-          return;
-        }
-        if (result && result.status === 'rejected') {
-          statusEl.innerHTML = 'Rejected: ' + (result.errorCode || '');
-        }
-        poll();
+    if (type === 'scene.set') payload.sceneKey = el.getAttribute('data-scene');
+    clearTimeout(timer); busy = true; notice = ''; render();
+    request('POST', '/api/commands', {
+      commandId: uuid(), expectedRevision: snapshot.revision, type: type, payload: payload
+    }, function (http, result) {
+      busy = false;
+      if (http === 401 || http === 403) { clearPair(); notice = 'Pair again'; }
+      else if (!result || result.status === 'unknown' || http === 0) {
+        notice = 'Outcome unknown: check studio; not retried';
+      } else if (result.status !== 'applied') {
+        notice = result.errorCode || 'Command not applied';
       }
-    );
+      snapshot = null; render(); poll();
+    });
   };
-
-  function onVis() {
-    var hidden = document.hidden;
-    pollMs = hidden ? 5000 : 1000;
+  function visibility() {
+    snapshot = null; render();
+    if (!busy) schedule(hidden() ? 5000 : 0);
   }
-  if (document.addEventListener) {
-    document.addEventListener('visibilitychange', onVis, false);
-  }
-
-  setInterval(function () {
-    poll();
-  }, 1000);
+  document.addEventListener('visibilitychange', visibility, false);
+  document.addEventListener('webkitvisibilitychange', visibility, false);
+  window.addEventListener('pageshow', visibility, false);
+  window.addEventListener('offline', function () { snapshot = null; render(); }, false);
+  // Same-origin HttpOnly session cookie is sent by XHR after reload; no token in localStorage.
+  poll();
 })();
