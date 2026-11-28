@@ -1,6 +1,6 @@
 # Test report — Launch & Own Studio
 
-Date: 2026-11-28 (updated after PRs #11/#13/#14/#15/#17)  
+Date: 2026-11-28 (updated after #5 rehearsal-prep)  
 Agent: Composer (Cursor Auto)  
 Node: 24.21.0 (local + CI)  
 Main head at report time: see latest merge on `main`
@@ -15,11 +15,12 @@ Main head at report time: see latest merge on `main`
 | `@laos/episode` | 4 passed (ZIP magic/roundtrip) |
 | `@laos/cue-engine` | 3 passed (peek/dedupe) |
 | `@laos/overlay` | 2 passed |
-| `@laos/server` | 7 passed (markers/recording ownership) |
+| `@laos/server` | **10 passed** (auth, ZIP import, overlay public, chapters, revoke) |
 | `apps/remote` (`node --test`) | **3 passed** |
-| **Unit/integration + remote** | **33 passed** |
+| **Unit/integration + remote** | **36 passed** |
 | `npm run build` / `typecheck` | passed |
-| Playwright `npm run test:e2e` | **2 passed** |
+| Playwright `npm run test:e2e` | **4 passed** (auth, overlay, sample episode) |
+| `npm run measure:latency` | mock inject: p95 **4.87 ms** / 100 samples (pass &lt; 300); **not live OBS** |
 
 ## Merged software tracks
 
@@ -27,12 +28,13 @@ Main head at report time: see latest merge on `main`
 - #12 server gaps (#14) + ZIP body limit (#17)
 - Legacy remote (#11) + prompter render (#13)
 - Episode library/editor UI (#15)
+- #5 agent prep: `docs/REHEARSAL.md`, setup polish, expanded mock coverage
 
 ## Spec targets not measured here
 
-- p95 &lt; 300 ms local command latency (100 samples) — **not measured**
-- 30-minute session stability — **not measured**
-- Real OBS round-trip latency — **not measured**
+- p95 &lt; 300 ms local command latency (100 samples) — measured via **mock inject** only (`npm run measure:latency`); live network/OBS excluded
+- 30-minute session stability — **not measured** (owner)
+- Real OBS round-trip latency — **not measured** (owner)
 
 ## Hardware / physical (owner gate — unverified by agents)
 

@@ -28,4 +28,26 @@ test.describe('mock smoke', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: /Launch/i })).toBeVisible();
   });
+
+  test('public overlay is loopback-readable without auth', async ({ request }) => {
+    const res = await request.get('/api/overlay/public');
+    expect(res.ok()).toBeTruthy();
+    const body = await res.json();
+    expect(body).toHaveProperty('visible');
+    expect(JSON.stringify(body)).not.toMatch(/password|token|notes/i);
+  });
+
+  test('sample episode import requires auth and succeeds with bootstrap', async ({ request }) => {
+    const denied = await request.post('/api/episodes/sample');
+    expect(denied.status()).toBe(401);
+
+    const boot = await request.get('/api/bootstrap');
+    const { token } = (await boot.json()) as { token: string };
+    const ok = await request.post('/api/episodes/sample', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(ok.ok()).toBeTruthy();
+    const ep = await ok.json();
+    expect(ep.id).toBeTruthy();
+  });
 });

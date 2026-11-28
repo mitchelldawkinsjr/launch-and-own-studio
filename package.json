@@ -17,6 +17,7 @@
     "test": "npm run test -w @laos/contracts -w @laos/obs-adapter -w @laos/prompter-engine -w @laos/episode -w @laos/cue-engine -w @laos/overlay -w @laos/server && npm run test:remote",
     "test:remote": "node --test apps/remote/remote.test.cjs",
     "test:e2e": "playwright test",
+    "measure:latency": "npm run build -w @laos/contracts -w @laos/obs-adapter -w @laos/prompter-engine -w @laos/episode -w @laos/cue-engine -w @laos/overlay -w @laos/server && node scripts/measure-latency.mjs",
     "typecheck": "npm run typecheck -w @laos/contracts -w @laos/obs-adapter -w @laos/prompter-engine -w @laos/episode -w @laos/cue-engine -w @laos/overlay -w @laos/server -w @laos/web",
     "lint": "npm run build -w @laos/contracts -w @laos/obs-adapter -w @laos/prompter-engine -w @laos/episode -w @laos/cue-engine -w @laos/overlay && npm run typecheck"
   },
