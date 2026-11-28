@@ -127,7 +127,7 @@ export function PrompterPage() {
     observer?.observe(viewport);
     window.addEventListener('resize', measure);
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
-  }, [words, state?.prompter.fontPx, state?.prompter.textWidth, minimal]);
+  }, [sectionKey, words, state?.prompter.fontPx, state?.prompter.textWidth, minimal]);
 
   useEffect(() => {
     if (shownKey.current !== sectionKey) {
@@ -217,7 +217,8 @@ export function PrompterPage() {
         </div>
       </header>
       {(error || episodeError || commandError) && <p className="presenter-error" role="alert">{error || episodeError || commandError}</p>}
-      {section?.notes && <aside className="presenter-note">Presenter only: {section.notes}</aside>}
+      {section?.notes && !minimal && <aside className="presenter-note">Presenter only: {section.notes}</aside>}
+      {section?.cues.length ? <aside className="presenter-note">Cue: {section.cues.map(c => c.type === 'scene.set' ? 'Scene: ' + c.sceneKey : c.type).join(' · ')}</aside> : null}
       <div className="presenter-reading" ref={scroll} aria-label="Spoken script">
         <div className="prompter-column" style={{ width: (p?.textWidth ?? 55) + '%' }}>
           {section ? <p className="prompter-text">
