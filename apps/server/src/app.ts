@@ -66,7 +66,7 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
   const pairLimiter = new PairAttemptLimiter();
 
   // Keep server-side cursor materialization while playing (end-of-section pause).
-  setInterval(() => {
+  const cursorTimer = setInterval(() => {
     if (store.get().prompter.playing) {
       dispatcher.materializeCursor();
     }
@@ -405,7 +405,7 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
   });
 
   // Overlay auto-hide ticker
-  setInterval(() => {
+  const overlayTimer = setInterval(() => {
     const snap = store.get();
     if (isOverlayExpired(snap.overlay)) {
       store.update((d) => {
@@ -454,6 +454,8 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     dispatcher,
     adminBootstrap,
     close: async () => {
+      clearInterval(cursorTimer);
+      clearInterval(overlayTimer);
       await obs.disconnect();
       await app.close();
       db.close();
