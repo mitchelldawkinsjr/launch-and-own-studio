@@ -9,3 +9,9 @@ if (existsSync(src)) {
   mkdirSync(dest, { recursive: true });
   cpSync(src, dest, { recursive: true });
 }
+const remoteSrc = join(root, '../remote');
+const remoteDest = join(root, 'dist', 'remote');
+if (existsSync(remoteSrc)) {
+  mkdirSync(remoteDest, { recursive: true });
+  cpSync(remoteSrc, remoteDest, { recursive: true });
+}

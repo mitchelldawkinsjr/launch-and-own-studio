@@ -1,0 +1,32 @@
+import {
+  PublicOverlayPayloadSchema,
+  type OverlayState,
+  type PublicOverlayPayload,
+} from '@laos/contracts';
+
+export const DEFAULT_DIY_URL = 'https://onboard.360web.cloud';
+export const DEFAULT_OFFER_PRICE = 299;
+
+export function toPublicOverlay(
+  overlay: OverlayState,
+  revision: number,
+  brand?: { diyUrl?: string; offerPrice?: number },
+): PublicOverlayPayload {
+  const url = brand?.diyUrl ?? DEFAULT_DIY_URL;
+  const price = brand?.offerPrice ?? DEFAULT_OFFER_PRICE;
+  const payload = PublicOverlayPayloadSchema.parse({
+    visible: overlay.visible,
+    kind: overlay.kind,
+    title: overlay.payload?.title ?? (overlay.kind === 'cta' ? `Launch & Own · $${price}` : undefined),
+    subtitle: overlay.payload?.subtitle,
+    url: overlay.kind === 'qr' || overlay.kind === 'cta' ? url : overlay.payload?.url,
+    expiresAt: overlay.expiresAt,
+    generation: overlay.generation,
+    revision,
+  });
+  return payload;
+}
+
+export function isOverlayExpired(overlay: OverlayState, nowMs = Date.now()): boolean {
+  return overlay.visible && overlay.expiresAt != null && overlay.expiresAt <= nowMs;
+}

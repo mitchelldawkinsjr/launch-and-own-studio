@@ -16,8 +16,11 @@ import {
   type ObsAdapter,
 } from '@laos/contracts';
 import { randomBytes } from 'node:crypto';
+import { shouldPauseForManualDemo } from '@laos/cue-engine';
+import { cueEngine } from '@laos/cue-engine';
 import type { Db } from './db.js';
 import type { StateStore } from './state-store.js';
+import { getEpisode } from './episodes.js';
 
 const DEFAULT_SCENE_MAP: Record<string, string> = {
   starting: 'Starting Soon',
@@ -41,6 +44,7 @@ export class CommandDispatcher {
   private obsQueue: Promise<void> = Promise.resolve();
   private stopConfirm: StopConfirmation | null = null;
   private recordingGeneration = 0;
+  private sectionVisits = new Map<string, number>();
 
   constructor(
     private store: StateStore,
@@ -242,22 +246,32 @@ export class CommandDispatcher {
       case 'section.previous':
       case 'section.restart':
       case 'section.select': {
+        const snap = this.store.get();
+        const episode = snap.session.episodeId
+          ? getEpisode(this.db, snap.session.episodeId)
+          : null;
         if (command.type === 'section.select') {
           const payload = SectionSelectPayloadSchema.parse(command.payload);
-          this.store.update((d) => {
-            d.session.sectionId = payload.sectionId;
-            d.prompter.anchorWord = 0;
-            d.prompter.playing = false;
-            d.prompter.anchorTimeMs = Date.now();
-          });
+          const section = episode?.sections.find((s) => s.id === payload.sectionId);
+          this.enterSection(payload.sectionId, section?.mode ?? null, false);
         } else if (command.type === 'section.restart') {
+          // Restart never auto-replays cues
           this.store.update((d) => {
             d.prompter.anchorWord = 0;
             d.prompter.playing = false;
             d.prompter.anchorTimeMs = Date.now();
           });
+        } else if (episode) {
+          const idx = episode.sections.findIndex((s) => s.id === snap.session.sectionId);
+          const nextIdx =
+            command.type === 'section.next'
+              ? Math.min(episode.sections.length - 1, Math.max(0, idx) + (idx < 0 ? 0 : 1))
+              : Math.max(0, (idx < 0 ? 0 : idx) - 1);
+          const section = episode.sections[nextIdx];
+          if (section) {
+            this.enterSection(section.id, section.mode, command.type === 'section.next');
+          }
         } else {
-          // Full episode section graph lands in Track C; foundation stubs next/previous.
           this.store.update((d) => {
             d.prompter.anchorWord = 0;
             d.prompter.playing = false;
@@ -305,21 +319,110 @@ export class CommandDispatcher {
         if (snap.obs.recordingActive) {
           return this.reject(command, 'recording_active', 'Cannot load episode while recording');
         }
+        const episode = getEpisode(this.db, payload.episodeId);
+        if (!episode) {
+          return this.reject(command, 'episode_missing', 'Episode not found');
+        }
+        const first = episode.sections[0];
         this.store.update((d) => {
           d.session.episodeId = payload.episodeId;
-          d.session.sectionId = null;
+          d.session.sectionId = first?.id ?? null;
+          d.session.mode = first?.mode ?? null;
           d.session.status = 'ready';
           d.prompter.playing = false;
           d.prompter.anchorWord = 0;
         });
+        if (first) {
+          this.sectionVisits.set(first.id, (this.sectionVisits.get(first.id) ?? 0) + 1);
+        }
         return this.applied(command);
       }
       case 'cue.apply': {
-        // Cue engine lands in Track C; accept no-op applied for contract path.
+        const snap = this.store.get();
+        if (!snap.session.episodeId || !snap.session.sectionId) {
+          return this.reject(command, 'no_section', 'No active section');
+        }
+        const episode = getEpisode(this.db, snap.session.episodeId);
+        const section = episode?.sections.find((s) => s.id === snap.session.sectionId);
+        if (!section) {
+          return this.reject(command, 'missing_section', 'Section not found');
+        }
+        const visit = this.sectionVisits.get(section.id) ?? 1;
+        const plan = cueEngine.planForSection({
+          sectionId: section.id,
+          visit,
+          cues: section.cues,
+          mode: snap.session.cueMode,
+        });
+        if (!plan) {
+          return this.reject(command, 'no_cues', 'No pending cues (manual mode or already applied)');
+        }
+        for (const cue of plan.cues) {
+          if (cue.type === 'scene.set') {
+            const sceneMap = this.loadSceneMap();
+            const obsName = sceneMap[cue.sceneKey];
+            if (obsName && this.store.get().obs.scenes.includes(obsName)) {
+              await this.enqueueObs(() => this.obs.setCurrentProgramScene(obsName));
+              this.store.applyObsSnapshot(this.obs.getSnapshot());
+            }
+          } else if (cue.type === 'prompter.pause') {
+            this.store.update((d) => {
+              d.prompter.playing = false;
+            });
+          } else if (cue.type === 'prompter.play') {
+            this.store.update((d) => {
+              d.prompter.playing = true;
+              d.prompter.anchorTimeMs = Date.now();
+            });
+          } else if (cue.type === 'overlay.show') {
+            const durationMs = cue.durationMs ?? 10_000;
+            this.store.update((d) => {
+              d.overlay.visible = true;
+              d.overlay.kind = cue.overlay;
+              d.overlay.payload = {};
+              d.overlay.expiresAt = Date.now() + durationMs;
+              d.overlay.generation += 1;
+            });
+          } else if (cue.type === 'overlay.hide') {
+            this.store.update((d) => {
+              d.overlay.visible = false;
+              d.overlay.kind = null;
+              d.overlay.payload = null;
+              d.overlay.expiresAt = null;
+              d.overlay.generation += 1;
+            });
+          }
+        }
+        this.store.update((d) => {
+          d.lastCueResult = { sectionId: section.id, status: 'ok' };
+        });
         return this.applied(command);
       }
       default:
         return this.reject(command, 'unsupported', 'Command type not implemented');
+    }
+  }
+
+  private enterSection(
+    sectionId: string,
+    mode: 'scripted' | 'manual-demo' | null,
+    autoCueForward: boolean,
+  ): void {
+    const visit = (this.sectionVisits.get(sectionId) ?? 0) + 1;
+    this.sectionVisits.set(sectionId, visit);
+    this.store.update((d) => {
+      d.session.sectionId = sectionId;
+      d.session.mode = mode;
+      d.prompter.anchorWord = 0;
+      d.prompter.anchorTimeMs = Date.now();
+      d.prompter.playing = false;
+      if (shouldPauseForManualDemo(mode)) {
+        d.prompter.playing = false;
+      }
+    });
+    // Automatic cues only on explicit forward navigation — applied via cue.apply / mode.
+    if (autoCueForward && this.store.get().session.cueMode === 'automatic') {
+      // Plan is recorded by cue engine on apply; do not auto-fire recording commands.
     }
   }
 

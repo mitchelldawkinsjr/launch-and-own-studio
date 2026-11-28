@@ -4,6 +4,9 @@ import type { StateSnapshot } from '@laos/contracts';
 import { bootstrapAdmin, fetchState, setToken } from './api';
 import { StudioPage } from './StudioPage';
 import { SettingsPage } from './SettingsPage';
+import { PrompterPage } from './PrompterPage';
+import { EpisodesPage } from './EpisodesPage';
+import { OverlayPage } from './OverlayPage';
 
 function Home() {
   const [token, setTok] = useState<string | null>(null);
@@ -26,16 +29,28 @@ function Home() {
   return (
     <main className="app">
       <h1>Launch &amp; Own Studio</h1>
-      <p className="lede">Local-first control center. Open Studio on the Chromebook after bootstrap.</p>
+      <p className="lede">Local-first control center for OBS, prompter, remote, and overlays.</p>
       <div className="row">
         <button type="button" onClick={() => void bootstrap()}>
           Bootstrap local admin
         </button>
         <Link className="button-link" to="/studio">
-          Open Studio
+          Studio
+        </Link>
+        <Link className="button-link" to="/prompter">
+          Prompter
+        </Link>
+        <Link className="button-link" to="/episodes">
+          Episodes
         </Link>
         <Link className="button-link" to="/settings">
           Settings
+        </Link>
+        <a className="button-link" href="/remote/">
+          Remote
+        </a>
+        <Link className="button-link" to="/overlay">
+          Overlay
         </Link>
       </div>
       {error ? <p className="error">{error}</p> : null}
@@ -51,6 +66,9 @@ export function App() {
       <Route path="/" element={<Home />} />
       <Route path="/studio" element={<StudioPage />} />
       <Route path="/settings" element={<SettingsPage />} />
+      <Route path="/prompter" element={<PrompterPage />} />
+      <Route path="/episodes" element={<EpisodesPage />} />
+      <Route path="/overlay" element={<OverlayPage />} />
     </Routes>
   );
 }
