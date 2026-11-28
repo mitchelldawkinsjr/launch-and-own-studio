@@ -16,3 +16,23 @@ export const prompterEngine: PrompterEngine = {
 export function wordsToMs(wordCount: number, wpm: number): number {
   return Math.round((wordCount / wpm) * 60_000);
 }
+
+/** Fractional display position from authoritative server anchor and monotonic client elapsed time.
+ * A disconnected display freezes at its last fresh position; server owns pause/end state.
+ */
+export function displayCursor(args: {
+  wordCount: number;
+  anchorWord: number;
+  anchorTimeMs: number;
+  serverTimeMs: number;
+  clientElapsedMs: number;
+  wpm: number;
+  playing: boolean;
+  manualDemo: boolean;
+}): number {
+  const anchor = Math.max(0, Math.min(args.wordCount, args.anchorWord));
+  const elapsed = args.playing && !args.manualDemo
+    ? Math.max(0, args.serverTimeMs - args.anchorTimeMs + Math.max(0, args.clientElapsedMs))
+    : 0;
+  return Math.min(args.wordCount, anchor + elapsed * args.wpm / 60_000);
+}
