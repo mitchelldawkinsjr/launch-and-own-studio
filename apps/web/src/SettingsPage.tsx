@@ -8,6 +8,8 @@ export function SettingsPage() {
   const [scenes, setScenes] = useState<string[]>([]);
   const [inputs, setInputs] = useState<string[]>([]);
   const [mic, setMic] = useState('');
+  const [diyUrl, setDiyUrl] = useState('https://onboard.360web.cloud');
+  const [offerPrice, setOfferPrice] = useState(299);
   const [status, setStatus] = useState<string | null>(null);
   const [obsMeta, setObsMeta] = useState<string>('');
 
@@ -23,6 +25,9 @@ export function SettingsPage() {
     setMappings(settings.sceneMappings);
     setScenes(settings.obsScenes);
     setInputs(settings.obsInputs);
+    setMic(settings.micInputName ?? '');
+    setDiyUrl(settings.diyUrl ?? 'https://onboard.360web.cloud');
+    setOfferPrice(settings.offerPrice ?? 299);
     setObsMeta(
       `mock=${settings.obsMock} connected=${settings.obsConnected} lan=${settings.lanMode}`,
     );
@@ -92,9 +97,9 @@ export function SettingsPage() {
         <button
           type="button"
           onClick={() => {
-            void saveSettings({ sceneMappings: mappings, micInputName: mic || undefined }).then(() =>
-              setStatus('Settings saved'),
-            );
+            void saveSettings({ sceneMappings: mappings, micInputName: mic || undefined })
+              .then(() => setStatus('Mappings saved'))
+              .catch((err) => setStatus(String(err)));
           }}
         >
           Save mappings
@@ -111,6 +116,43 @@ export function SettingsPage() {
             </option>
           ))}
         </select>
+      </section>
+
+      <section>
+        <h2>Brand (CTA / QR)</h2>
+        <p className="muted">
+          Overlay graphics read these values. Default DIY URL and $299 offer; change only intentionally.
+        </p>
+        <label>
+          DIY URL
+          <input
+            type="url"
+            value={diyUrl}
+            maxLength={512}
+            onChange={(e) => setDiyUrl(e.target.value)}
+            placeholder="https://onboard.360web.cloud"
+          />
+        </label>
+        <label>
+          Offer price (USD)
+          <select
+            value={offerPrice}
+            onChange={(e) => setOfferPrice(Number(e.target.value))}
+          >
+            <option value={299}>299</option>
+            <option value={399}>399</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={() => {
+            void saveSettings({ diyUrl, offerPrice })
+              .then(() => setStatus('Brand settings saved'))
+              .catch((err) => setStatus(String(err)));
+          }}
+        >
+          Save brand
+        </button>
       </section>
     </div>
   );
