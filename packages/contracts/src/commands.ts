@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SceneKeySchema } from './episode.js';
+import { CueModeSchema } from './cue.js';
 
 export const CommandTypeSchema = z.enum([
   'scene.set',
@@ -18,6 +19,7 @@ export const CommandTypeSchema = z.enum([
   'section.restart',
   'section.select',
   'cue.apply',
+  'cue.setMode',
   'overlay.show',
   'overlay.hide',
   'chapter.add',
@@ -85,4 +87,7 @@ export const ChapterAddPayloadSchema = z.object({
 });
 export const EpisodeLoadPayloadSchema = z.object({
   episodeId: z.string().min(1).max(64),
+});
+export const CueSetModePayloadSchema = z.object({
+  mode: CueModeSchema,
 });

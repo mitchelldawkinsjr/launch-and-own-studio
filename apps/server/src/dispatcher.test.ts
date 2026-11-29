@@ -134,6 +134,62 @@ describe('CommandDispatcher OBS workflow', () => {
     db.close();
   });
 
+  it('sets cue mode and peeks pending cues without consuming them', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-disp-'));
+    const db = openDatabase(join(dataDir, 't.sqlite'));
+    saveEpisode(db, {
+      schemaVersion: 1,
+      id: 'cue-ep',
+      title: 'Cues',
+      sections: [
+        {
+          id: 's1',
+          title: 'One',
+          mode: 'scripted',
+          spokenText: 'Hello world',
+          notes: '',
+          cues: [
+            { type: 'scene.set', sceneKey: 'camera' },
+            { type: 'overlay.show', overlay: 'cta', durationMs: 5000 },
+          ],
+        },
+      ],
+    });
+    const store = new StateStore();
+    const obs = new MockObsAdapter();
+    await obs.connect();
+    store.applyObsSnapshot(obs.getSnapshot());
+    const dispatcher = new CommandDispatcher(store, obs, db);
+
+    await dispatcher.dispatch({
+      deviceId: 'dev1',
+      role: 'studio',
+      raw: { commandId: randomUUID(), type: 'episode.load', payload: { episodeId: 'cue-ep' } },
+    });
+
+    const mode = await dispatcher.dispatch({
+      deviceId: 'dev1',
+      role: 'studio',
+      raw: { commandId: randomUUID(), type: 'cue.setMode', payload: { mode: 'assisted' } },
+    });
+    expect(mode.status).toBe('applied');
+    expect(store.get().session.cueMode).toBe('assisted');
+
+    const peek1 = dispatcher.peekPendingCues();
+    expect(peek1.cues).toHaveLength(2);
+    const peek2 = dispatcher.peekPendingCues();
+    expect(peek2.cues).toHaveLength(2);
+
+    await dispatcher.dispatch({
+      deviceId: 'dev1',
+      role: 'studio',
+      raw: { commandId: randomUUID(), type: 'cue.setMode', payload: { mode: 'manual' } },
+    });
+    expect(dispatcher.peekPendingCues().cues).toHaveLength(0);
+
+    db.close();
+  });
+
   it('keeps fractional progress across short ticks and materializes on pause', async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'laos-disp-'));
     const db = openDatabase(join(dataDir, 't.sqlite'));
