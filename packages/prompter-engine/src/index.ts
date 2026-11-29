@@ -7,7 +7,7 @@ export const prompterEngine: PrompterEngine = {
   advance({ words, anchorWord, elapsedMs, wpm }) {
     if (words.length === 0) return { anchorWord: 0, atEnd: true };
     const wordsPerMs = wpm / 60_000;
-    const advanced = Math.floor(elapsedMs * wordsPerMs);
+    const advanced = elapsedMs * wordsPerMs;
     const next = Math.min(words.length, anchorWord + Math.max(0, advanced));
     return { anchorWord: next, atEnd: next >= words.length };
   },

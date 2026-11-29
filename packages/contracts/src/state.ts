@@ -29,7 +29,7 @@ export const PrompterStateSchema = z.object({
   wpm: z.number().int().min(60).max(240),
   fontPx: z.number().int().min(24).max(80),
   textWidth: z.number().int().min(30).max(90),
-  anchorWord: z.number().int().nonnegative(),
+  anchorWord: z.number().nonnegative(),
   anchorTimeMs: z.number().int().nonnegative(),
 });
 export type PrompterState = z.infer<typeof PrompterStateSchema>;

@@ -130,11 +130,10 @@ export class CommandDispatcher {
     }
   }
 
-  /** Advance logical cursor from elapsed play time; pause at section end.
-   * Do not reset `anchorTimeMs` when floor(WPM×elapsed) is still 0 — otherwise a 250ms
-   * tick at typical WPM never accumulates enough time to move a word.
+  /** Periodic ticks check for section end without churning revisions.
+   * Explicit pause/speed materializes fractional position (`force`).
    */
-  materializeCursor(nowMs = Date.now()): void {
+  materializeCursor(force = false, nowMs = Date.now()): void {
     const snap = this.store.get();
     if (!snap.prompter.playing) return;
     const episode = snap.session.episodeId
@@ -149,16 +148,34 @@ export class CommandDispatcher {
       elapsedMs: elapsed,
       wpm: snap.prompter.wpm,
     });
-    if (advanced.anchorWord === snap.prompter.anchorWord && !advanced.atEnd) {
-      return;
-    }
+    if (!force && !advanced.atEnd && snap.session.mode !== 'manual-demo') return;
     this.store.update((d) => {
-      d.prompter.anchorWord = advanced.anchorWord;
+      d.prompter.anchorWord =
+        snap.session.mode === 'manual-demo' ? snap.prompter.anchorWord : advanced.anchorWord;
       d.prompter.anchorTimeMs = nowMs;
-      if (advanced.atEnd) {
+      if (advanced.atEnd || snap.session.mode === 'manual-demo') {
         d.prompter.playing = false;
       }
     });
+  }
+
+  private startPrompter(): string | null {
+    const snap = this.store.get();
+    if (snap.session.mode === 'manual-demo') return 'Manual demonstration remains paused';
+    if (snap.prompter.playing) return null; // repeated play must not reset the clock
+    const episode = snap.session.episodeId ? getEpisode(this.db, snap.session.episodeId) : null;
+    const section = episode?.sections.find((s) => s.id === snap.session.sectionId);
+    if (
+      section &&
+      snap.prompter.anchorWord >= prompterEngine.tokenize(section.spokenText).length
+    ) {
+      return 'Section ended; restart or select another section';
+    }
+    this.store.update((d) => {
+      d.prompter.playing = true;
+      d.prompter.anchorTimeMs = Date.now();
+    });
+    return null;
   }
 
   private isRevisionSensitive(type: string): boolean {
@@ -261,25 +278,22 @@ export class CommandDispatcher {
         return this.applied(command);
       }
       case 'prompter.play': {
-        this.store.update((d) => {
-          d.prompter.playing = true;
-          d.prompter.anchorTimeMs = Date.now();
-        });
+        const error = this.startPrompter();
+        if (error) return this.reject(command, 'prompter_unavailable', error);
         return this.applied(command);
       }
       case 'prompter.pause': {
-        this.materializeCursor();
+        this.materializeCursor(true);
         this.store.update((d) => {
           d.prompter.playing = false;
         });
         return this.applied(command);
       }
       case 'prompter.setSpeed': {
-        this.materializeCursor();
         const payload = PrompterSpeedPayloadSchema.parse(command.payload);
+        this.materializeCursor(true);
         this.store.update((d) => {
           d.prompter.wpm = payload.wpm;
-          if (d.prompter.playing) d.prompter.anchorTimeMs = Date.now();
         });
         return this.applied(command);
       }
@@ -294,7 +308,11 @@ export class CommandDispatcher {
       case 'prompter.seek': {
         const payload = PrompterSeekPayloadSchema.parse(command.payload);
         this.store.update((d) => {
-          d.prompter.anchorWord = payload.anchorWord;
+          const episode = d.session.episodeId ? getEpisode(this.db, d.session.episodeId) : null;
+          const section = episode?.sections.find((s) => s.id === d.session.sectionId);
+          const count = prompterEngine.tokenize(section?.spokenText ?? '').length;
+          d.prompter.anchorWord = Math.min(count, payload.anchorWord);
+          if (d.prompter.anchorWord >= count) d.prompter.playing = false;
           d.prompter.anchorTimeMs = Date.now();
         });
         return this.applied(command);
@@ -303,7 +321,7 @@ export class CommandDispatcher {
       case 'section.previous':
       case 'section.restart':
       case 'section.select': {
-        this.materializeCursor();
+        this.materializeCursor(true);
         const snap = this.store.get();
         const episode = snap.session.episodeId
           ? getEpisode(this.db, snap.session.episodeId)
@@ -468,15 +486,13 @@ export class CommandDispatcher {
           await this.enqueueObs(() => this.obs.setCurrentProgramScene(obsName));
           this.store.applyObsSnapshot(this.obs.getSnapshot());
         } else if (cue.type === 'prompter.pause') {
-          this.materializeCursor();
+          this.materializeCursor(true);
           this.store.update((d) => {
             d.prompter.playing = false;
           });
         } else if (cue.type === 'prompter.play') {
-          this.store.update((d) => {
-            d.prompter.playing = true;
-            d.prompter.anchorTimeMs = Date.now();
-          });
+          const error = this.startPrompter();
+          if (error) throw new Error(error);
         } else if (cue.type === 'overlay.show') {
           const durationMs = cue.durationMs ?? 10_000;
           this.store.update((d) => {
