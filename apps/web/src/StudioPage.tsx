@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SCENE_KEYS, type SceneKey } from '@laos/contracts';
 import { bootstrapAdmin, fetchSettings, getToken, sendCommand, setToken } from './api';
@@ -28,8 +28,14 @@ export function StudioPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [pendingStop, setPendingStop] = useState<string | null>(null);
   const [mappings, setMappings] = useState<Record<string, string>>({});
-  const stale = Boolean(state?.obs.stale) || !state?.obs.connected;
-  const controlsDisabled = stale;
+  const [busy, setBusy] = useState(false);
+  const commandBusy = useRef(false);
+  const [graphicSeconds, setGraphicSeconds] = useState(10);
+  const [graphicTitle, setGraphicTitle] = useState('');
+  const [graphicSubtitle, setGraphicSubtitle] = useState('');
+  const stale = Boolean(error || state?.obs.stale) || !state?.obs.connected;
+  const controlsDisabled = stale || busy;
+  const graphicsDisabled = Boolean(error) || !state || busy;
 
   useEffect(() => {
     void (async () => {
@@ -58,6 +64,9 @@ export function StudioPage() {
     payload: Record<string, unknown> = {},
     confirmationToken?: string,
   ) {
+    if (commandBusy.current) return;
+    commandBusy.current = true;
+    setBusy(true);
     setMessage(null);
     try {
       if (!getToken()) {
@@ -78,6 +87,9 @@ export function StudioPage() {
       await refresh();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'command failed');
+    } finally {
+      commandBusy.current = false;
+      setBusy(false);
     }
   }
 
@@ -189,17 +201,27 @@ export function StudioPage() {
           <button type="button" disabled={controlsDisabled} onClick={() => void run('cue.apply')}>
             Apply cue
           </button>
-          <button
-            type="button"
-            disabled={controlsDisabled}
-            onClick={() => void run('overlay.show', { overlay: 'cta', durationMs: 10000 })}
-          >
-            Show CTA
-          </button>
-          <button type="button" disabled={controlsDisabled} onClick={() => void run('overlay.hide')}>
-            Hide overlay
-          </button>
         </div>
+      </section>
+
+      <section>
+        <h2>Production graphics</h2>
+        <p role="status" className="muted">{state?.overlay.visible ? 'On screen: ' + state.overlay.kind : 'No active graphic'}</p>
+        <div className="mapping-grid">
+          <label><span>Duration</span><select value={graphicSeconds} onChange={e => setGraphicSeconds(Number(e.target.value))}>{[5,10,15,30,60,120].map(n => <option key={n} value={n}>{n} seconds</option>)}</select></label>
+          <label><span>Public title (optional)</span><input maxLength={200} value={graphicTitle} onChange={e => setGraphicTitle(e.target.value)} placeholder="Use brand default" /></label>
+          <label><span>Public subtitle (optional)</span><input maxLength={200} value={graphicSubtitle} onChange={e => setGraphicSubtitle(e.target.value)} placeholder="Use brand default" /></label>
+        </div>
+        <p className="muted">Title and subtitle are public in your recording. CTA uses the saved price by default.</p>
+        <div className="scene-grid">
+          {([['lowerThird','Lower third'],['cta','CTA'],['qr','QR code'],['subscribe','Subscribe']] as const).map(([kind,label]) => (
+            <button type="button" key={kind} disabled={graphicsDisabled} aria-pressed={state?.overlay.visible === true && state.overlay.kind === kind}
+              className={state?.overlay.visible && state.overlay.kind === kind ? 'active' : ''}
+              onClick={() => void run('overlay.show', { overlay: kind, durationMs: graphicSeconds * 1000, ...(graphicTitle.trim() ? { title: graphicTitle.trim() } : {}), ...(graphicSubtitle.trim() ? { subtitle: graphicSubtitle.trim() } : {}) })}>Show {label}</button>
+          ))}
+          <button type="button" disabled={graphicsDisabled} onClick={() => void run('overlay.hide')}>Hide overlay</button>
+        </div>
+        <p className="muted">OBS browser source: http://127.0.0.1:3000/overlay (on the Mac, 1920 × 1080).</p>
       </section>
     </div>
   );

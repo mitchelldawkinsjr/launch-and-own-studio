@@ -329,6 +329,31 @@ describe('server foundation', () => {
     expect(chapters.body).toMatch(/Demo beat/);
   });
 
+  it('updates public CTA settings only as admin, validates inputs and preserves saved values', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
+    ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });
+    const boot = await ctx.app.inject({ method: 'GET', url: '/api/bootstrap', headers: { host: '127.0.0.1' } });
+    const auth = { authorization: 'Bearer ' + boot.json().token, host: '127.0.0.1', origin: 'http://127.0.0.1', 'content-type': 'application/json' };
+    const valid = { brand: { diyUrl: 'https://example.com/start', offerPrice: 399 } };
+    expect((await ctx.app.inject({ method:'PUT', url:'/api/settings', headers:auth, payload:valid })).statusCode).toBe(200);
+    expect((await ctx.app.inject({ method:'GET', url:'/api/settings', headers:auth })).json().brand).toEqual(valid.brand);
+    for (const brand of [{diyUrl:'javascript:alert(1)',offerPrice:399},{diyUrl:'https://user:pass@example.com',offerPrice:299},{diyUrl:'https://example.com',offerPrice:0},{diyUrl:'https://example.com',offerPrice:299.5}]) {
+      expect((await ctx.app.inject({ method:'PUT', url:'/api/settings', headers:auth, payload:{brand} })).statusCode).toBe(400);
+    }
+    const created = await ctx.app.inject({method:'POST',url:'/api/pair/create',headers:auth,payload:{role:'remote',label:'Test'}});
+    const paired = await ctx.app.inject({method:'POST',url:'/api/pair',headers:{host:'127.0.0.1',origin:'http://127.0.0.1'},payload:{code:created.json().code}});
+    expect((await ctx.app.inject({method:'PUT',url:'/api/settings',headers:{...auth,authorization:'Bearer '+paired.json().token},payload:valid})).statusCode).toBe(403);
+    for (const kind of ['lowerThird','cta','qr','subscribe']) {
+      const shown = await ctx.app.inject({method:'POST',url:'/api/commands',headers:auth,payload:{commandId:randomUUID(),type:'overlay.show',payload:{overlay:kind,durationMs:10000}}});
+      expect(shown.json().status).toBe('applied');
+      const pub = (await ctx.app.inject({method:'GET',url:'/api/overlay/public',headers:{host:'127.0.0.1'}})).json();
+      expect(pub.kind).toBe(kind);
+      if (kind === 'cta') { expect(pub.title).toContain('$399'); expect(pub.url).toBe(valid.brand.diyUrl); }
+      if (kind === 'qr') expect(pub.url).toBe(valid.brand.diyUrl);
+    }
+    expect((await ctx.app.inject({method:'GET',url:'/api/settings',headers:auth})).json().brand).toEqual(valid.brand);
+  });
+
   it('revoked device cannot issue commands', async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
     ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });

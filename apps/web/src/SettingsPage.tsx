@@ -10,6 +10,9 @@ export function SettingsPage() {
   const [mic, setMic] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const [obsMeta, setObsMeta] = useState<string>('');
+  const [diyUrl, setDiyUrl] = useState('');
+  const [price, setPrice] = useState('');
+  const [brandBusy, setBrandBusy] = useState(false);
 
   async function ensureAuth() {
     if (getToken()) return;
@@ -23,6 +26,8 @@ export function SettingsPage() {
     setMappings(settings.sceneMappings);
     setScenes(settings.obsScenes);
     setInputs(settings.obsInputs);
+    setDiyUrl(settings.brand.diyUrl);
+    setPrice(String(settings.brand.offerPrice));
     setObsMeta(
       `mock=${settings.obsMock} connected=${settings.obsConnected} lan=${settings.lanMode}`,
     );
@@ -31,6 +36,19 @@ export function SettingsPage() {
   useEffect(() => {
     void load().catch((err) => setStatus(String(err)));
   }, []);
+
+  async function saveBrand() {
+    setBrandBusy(true);
+    setStatus(null);
+    try {
+      await ensureAuth();
+      await saveSettings({ brand: { diyUrl: diyUrl.trim(), offerPrice: Number(price) } });
+      await load();
+      setStatus('Brand saved. New CTA and QR graphics use these settings.');
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : 'Brand save failed');
+    } finally { setBrandBusy(false); }
+  }
 
   return (
     <div className="settings">
@@ -99,6 +117,18 @@ export function SettingsPage() {
         >
           Save mappings
         </button>
+      </section>
+
+      <section>
+        <h2>Public brand &amp; CTA</h2>
+        <p className="muted">These settings are used in recordings. Update the introductory offer manually; never enter passwords, private tokens or confidential URLs.</p>
+        <form onSubmit={(e) => { e.preventDefault(); void saveBrand(); }}>
+          <div className="mapping-grid">
+            <label><span>Public DIY URL</span><input type="url" required maxLength={512} value={diyUrl} onChange={e => setDiyUrl(e.target.value)} disabled={brandBusy} /></label>
+            <label><span>Offer (USD)</span><input type="number" required min={1} max={100000} step={1} value={price} onChange={e => setPrice(e.target.value)} disabled={brandBusy} /></label>
+          </div>
+          <button type="submit" disabled={brandBusy || !diyUrl || !price}>{brandBusy ? 'Saving…' : 'Save brand settings'}</button>
+        </form>
       </section>
 
       <section>

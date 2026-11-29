@@ -29,7 +29,7 @@ import {
   saveEpisode,
 } from './episodes.js';
 import { parseEpisodeJson } from '@laos/episode';
-import { isOverlayExpired, toPublicOverlay } from '@laos/overlay';
+import { DEFAULT_DIY_URL, DEFAULT_OFFER_PRICE, isOverlayExpired, toPublicOverlay, validateBrandUrl, validateOfferPrice } from '@laos/overlay';
 import { formatChaptersTxt, listChapterMarkers } from './sessions.js';
 
 const SESSION_COOKIE = 'laos_session';
@@ -241,6 +241,10 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     obsConnected: store.get().obs.connected,
     obsScenes: store.get().obs.scenes,
     obsInputs: Object.keys(store.get().obs.inputMute),
+    brand: {
+      diyUrl: validateBrandUrl(db.getSetting('diy_url')) ?? DEFAULT_DIY_URL,
+      offerPrice: validateOfferPrice(Number(db.getSetting('offer_price'))) ?? DEFAULT_OFFER_PRICE,
+    },
     sceneMappings: Object.fromEntries(
       (
         db.raw.prepare(`SELECT key, obs_scene_name FROM scene_mappings`).all() as unknown as {
@@ -255,7 +259,17 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     const body = request.body as {
       sceneMappings?: Record<string, string>;
       micInputName?: string;
+      brand?: { diyUrl?: unknown; offerPrice?: unknown };
     };
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return reply.code(400).send({ error: 'invalid_settings' });
+    let brand: { diyUrl: string; offerPrice: number } | undefined;
+    if (body.brand !== undefined) {
+      if (!body.brand || typeof body.brand !== 'object' || Array.isArray(body.brand)) return reply.code(400).send({ error: 'invalid_brand' });
+      const diyUrl = validateBrandUrl(body.brand.diyUrl);
+      const offerPrice = validateOfferPrice(body.brand.offerPrice);
+      if (diyUrl === null || offerPrice === null) return reply.code(400).send({ error: 'invalid_brand', message: 'Use an HTTP(S) URL without credentials (max 512 characters) and a whole-dollar price from 1 to 100000.' });
+      brand = { diyUrl, offerPrice };
+    }
     if (body.sceneMappings) {
       for (const [key, name] of Object.entries(body.sceneMappings)) {
         if (typeof name !== 'string' || name.length > 200) {
@@ -271,6 +285,17 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     }
     if (body.micInputName != null) {
       db.putSetting('mic_input_name', body.micInputName);
+    }
+    if (brand) {
+      db.raw.exec('BEGIN');
+      try {
+        db.putSetting('diy_url', brand.diyUrl);
+        db.putSetting('offer_price', String(brand.offerPrice));
+        db.raw.exec('COMMIT');
+      } catch (err) {
+        db.raw.exec('ROLLBACK');
+        throw err;
+      }
     }
     return { ok: true };
   });
