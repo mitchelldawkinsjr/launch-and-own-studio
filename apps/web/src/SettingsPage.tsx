@@ -32,6 +32,8 @@ export function SettingsPage() {
   const [pairRole, setPairRole] = useState<Exclude<DeviceRole, 'admin'>>('studio');
   const [pairCode, setPairCode] = useState<string | null>(null);
   const [devices, setDevices] = useState<DeviceRow[]>([]);
+  const [dataDir, setDataDir] = useState('');
+  const [dbPath, setDbPath] = useState('');
 
   async function loadDevices() {
     try {
@@ -53,6 +55,8 @@ export function SettingsPage() {
     setObsMeta(
       `mock=${settings.obsMock} connected=${settings.obsConnected} lan=${settings.lanMode}`,
     );
+    setDataDir(settings.dataDir ?? '');
+    setDbPath(settings.dbPath ?? '');
     await loadDevices();
   }
 
@@ -178,6 +182,16 @@ export function SettingsPage() {
         >
           Save brand
         </button>
+      </section>
+
+      <section>
+        <h2>Storage &amp; backup</h2>
+        <p className="muted">
+          Copy these paths when idle (no active recording). No cloud sync. Set <code>DATA_DIR</code> in{' '}
+          <code>.env</code> before start to move storage.
+        </p>
+        <p className="backup-path">DATA_DIR: {dataDir || '—'}</p>
+        <p className="backup-path">SQLite: {dbPath || '—'}</p>
       </section>
 
       <section>

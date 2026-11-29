@@ -263,7 +263,13 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
       offerPrice: validateOfferPrice(Number(db.getSetting('offer_price'))) ?? DEFAULT_OFFER_PRICE,
     },
     micInputName: db.getSetting('mic_input_name') ?? '',
+    dataDir: config.dataDir,
+    dbPath: config.dbPath,
   }));
+
+  app.get('/api/cues/pending', { preHandler: requireAuth(['admin', 'studio']) }, async () =>
+    dispatcher.peekPendingCues(),
+  );
 
   app.put('/api/settings', { preHandler: requireAuth(['admin']) }, async (request, reply) => {
     const body = request.body as {

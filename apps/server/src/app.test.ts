@@ -62,6 +62,33 @@ describe('server foundation', () => {
     expect(cmd.statusCode).toBe(401);
   });
 
+  it('exposes dataDir on settings and pending cues endpoint', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
+    ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });
+    const boot = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { host: '127.0.0.1' },
+    });
+    const token = (boot.json() as { token: string }).token;
+    const settings = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/settings',
+      headers: { authorization: `Bearer ${token}`, host: '127.0.0.1' },
+    });
+    expect(settings.statusCode).toBe(200);
+    expect(settings.json().dataDir).toBe(dataDir);
+    expect(String(settings.json().dbPath)).toContain('test.sqlite');
+
+    const pending = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/cues/pending',
+      headers: { authorization: `Bearer ${token}`, host: '127.0.0.1' },
+    });
+    expect(pending.statusCode).toBe(200);
+    expect(pending.json()).toMatchObject({ cues: [], sectionId: null });
+  });
+
   it('lists devices for admin without token hashes', async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
     ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });

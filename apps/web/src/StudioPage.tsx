@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SCENE_KEYS, type SceneKey } from '@laos/contracts';
-import { ensureSession, fetchSettings, sendCommand } from './api';
+import { ensureSession, fetchPendingCues, fetchSettings, sendCommand } from './api';
 import { useStudioState } from './useStudioState';
 
 const SCENE_BUTTON_LABELS: Record<SceneKey, string> = {
@@ -33,9 +33,30 @@ export function StudioPage() {
   const [graphicSeconds, setGraphicSeconds] = useState(10);
   const [graphicTitle, setGraphicTitle] = useState('');
   const [graphicSubtitle, setGraphicSubtitle] = useState('');
+  const [pendingCues, setPendingCues] = useState<unknown[]>([]);
+  const [pendingMeta, setPendingMeta] = useState('');
   const stale = Boolean(error || state?.obs.stale) || !state?.obs.connected;
   const controlsDisabled = stale || busy;
   const graphicsDisabled = Boolean(error) || !state || busy;
+
+  async function reloadPending() {
+    try {
+      const pending = await fetchPendingCues();
+      setPendingCues(pending.cues);
+      if (pending.mode === 'manual') {
+        setPendingMeta('Manual mode — cues are not suggested or applied.');
+      } else if (pending.cues.length) {
+        setPendingMeta(`${pending.cues.length} pending cue(s) for this section visit`);
+      } else if (pending.alreadyApplied) {
+        setPendingMeta('Cues already applied for this section visit');
+      } else {
+        setPendingMeta('No pending cues');
+      }
+    } catch {
+      setPendingCues([]);
+      setPendingMeta('');
+    }
+  }
 
   useEffect(() => {
     void (async () => {
@@ -44,11 +65,17 @@ export function StudioPage() {
         const settings = await fetchSettings();
         setMappings(settings.sceneMappings);
         await refresh();
+        await reloadPending();
       } catch (err) {
         setMessage(err instanceof Error ? err.message : 'init failed');
       }
     })();
   }, []);
+
+  useEffect(() => {
+    if (!state?.session.sectionId && !state?.session.cueMode) return;
+    void reloadPending();
+  }, [state?.session.sectionId, state?.session.cueMode, state?.revision]);
 
   const activeKey = useMemo(() => {
     if (!state?.obs.currentScene) return null;
@@ -79,6 +106,7 @@ export function StudioPage() {
         setMessage(`${result.status}${result.message ? `: ${result.message}` : ''}`);
       }
       await refresh();
+      await reloadPending();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'command failed');
     } finally {
@@ -261,9 +289,34 @@ export function StudioPage() {
       <section>
         <h2>Episode & cues</h2>
         <p className="muted">
-          Episode: {state?.session.episodeId ?? 'none'} · Section: {state?.session.sectionId ?? 'none'} ·
-          Cue mode: {state?.session.cueMode ?? 'assisted'}
+          Episode: {state?.session.episodeId ?? 'none'} · Section: {state?.session.sectionId ?? 'none'}
+          {state?.lastCueResult
+            ? ` · Last cue: ${state.lastCueResult.status}${state.lastCueResult.message ? ` (${state.lastCueResult.message})` : ''}`
+            : ''}
         </p>
+        <div className="mapping-grid">
+          <label>
+            <span>Cue mode</span>
+            <select
+              aria-label="Cue mode"
+              value={state?.session.cueMode ?? 'assisted'}
+              disabled={controlsDisabled}
+              onChange={(e) => void run('cue.setMode', { mode: e.target.value })}
+            >
+              <option value="manual">Manual (no cues)</option>
+              <option value="assisted">Assisted (preview + Apply)</option>
+              <option value="automatic">Automatic (forward only)</option>
+            </select>
+          </label>
+        </div>
+        <p className="muted" role="status">
+          {pendingMeta}
+        </p>
+        {pendingCues.length ? (
+          <pre className="cue-preview" aria-label="Pending cues">
+            {JSON.stringify(pendingCues, null, 2)}
+          </pre>
+        ) : null}
         <div className="row">
           <button type="button" disabled={controlsDisabled} onClick={() => void run('section.previous')}>
             Previous
@@ -271,10 +324,22 @@ export function StudioPage() {
           <button type="button" disabled={controlsDisabled} onClick={() => void run('section.next')}>
             Next
           </button>
-          <button type="button" disabled={controlsDisabled} onClick={() => void run('cue.apply')}>
+          <button
+            type="button"
+            disabled={
+              controlsDisabled ||
+              state?.session.cueMode === 'manual' ||
+              state?.session.cueMode === 'automatic' ||
+              !pendingCues.length
+            }
+            onClick={() => void run('cue.apply')}
+          >
             Apply cue
           </button>
         </div>
+        <p className="muted">
+          Assisted never auto-fires. Automatic runs allowlisted cues only on explicit Next, never on reconnect.
+        </p>
       </section>
     </div>
   );

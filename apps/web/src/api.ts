@@ -124,7 +124,18 @@ export function fetchSettings() {
     offerPrice: number;
     brand: { diyUrl: string; offerPrice: number };
     micInputName: string;
+    dataDir: string;
+    dbPath: string;
   }>('/api/settings');
+}
+
+export function fetchPendingCues() {
+  return api<{
+    sectionId: string | null;
+    mode: string;
+    cues: unknown[];
+    alreadyApplied: boolean;
+  }>('/api/cues/pending');
 }
 
 export function saveSettings(body: {

@@ -20,6 +20,8 @@ Derived from `docs/MVP_SPEC.md` §10. **Owner sign-off required before tagging.*
 - [x] Owner rehearsal evidence template (`docs/REHEARSAL.md`)
 - [x] Mock latency harness (`npm run measure:latency`) — not a substitute for live OBS
 - [x] Transparent overlay + local QR (browser-source safe; physical scan still owner)
+- [x] Studio cue modes (manual/assisted/automatic) + pending cue preview
+- [x] Settings storage/backup path display (`DATA_DIR`)
 - [ ] Project SPDX license chosen by owner (not by agents)
 
 ## Owner physical gate (blocking)

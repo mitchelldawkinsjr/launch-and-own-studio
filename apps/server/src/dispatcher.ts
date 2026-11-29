@@ -10,6 +10,7 @@ import {
   OverlayShowPayloadSchema,
   ChapterAddPayloadSchema,
   EpisodeLoadPayloadSchema,
+  CueSetModePayloadSchema,
   type ClientCommand,
   type CommandResult,
   type Cue,
@@ -439,9 +440,57 @@ export class CommandDispatcher {
           ? this.reject(command, 'cue_failed', cueResult.message ?? 'Cue failed')
           : this.applied(command);
       }
+      case 'cue.setMode': {
+        const payload = CueSetModePayloadSchema.parse(command.payload);
+        this.store.update((d) => {
+          d.session.cueMode = payload.mode;
+        });
+        return this.applied(command);
+      }
       default:
         return this.reject(command, 'unsupported', 'Command type not implemented');
     }
+  }
+
+  /** Non-mutating pending cue preview for assisted Studio UI. */
+  peekPendingCues(): {
+    sectionId: string | null;
+    mode: string;
+    cues: Cue[];
+    alreadyApplied: boolean;
+  } {
+    const snap = this.store.get();
+    if (!snap.session.episodeId || !snap.session.sectionId) {
+      return {
+        sectionId: null,
+        mode: snap.session.cueMode,
+        cues: [],
+        alreadyApplied: false,
+      };
+    }
+    const episode = getEpisode(this.db, snap.session.episodeId);
+    const section = episode?.sections.find((s) => s.id === snap.session.sectionId);
+    if (!section) {
+      return {
+        sectionId: snap.session.sectionId,
+        mode: snap.session.cueMode,
+        cues: [],
+        alreadyApplied: false,
+      };
+    }
+    const visit = this.sectionVisits.get(section.id) ?? 1;
+    const peek = cueEngine.peek({
+      sectionId: section.id,
+      visit,
+      cues: section.cues,
+      mode: snap.session.cueMode,
+    });
+    return {
+      sectionId: section.id,
+      mode: snap.session.cueMode,
+      cues: peek?.cues ?? [],
+      alreadyApplied: snap.session.cueMode !== 'manual' && !peek && section.cues.length > 0,
+    };
   }
 
   private async persistMarker(

@@ -175,6 +175,18 @@ button.danger {
   border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
 }
 
+.cue-preview {
+  max-height: 12rem;
+  overflow: auto;
+  font-size: 0.85rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.backup-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+
 select {
   min-height: 48px;
   font: inherit;
