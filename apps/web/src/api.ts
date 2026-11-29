@@ -58,12 +58,17 @@ export function fetchSettings() {
     obsScenes: string[];
     obsInputs: string[];
     sceneMappings: Record<string, string>;
+    diyUrl: string;
+    offerPrice: number;
+    micInputName: string;
   }>('/api/settings');
 }
 
 export function saveSettings(body: {
   sceneMappings?: Record<string, string>;
   micInputName?: string;
+  diyUrl?: string;
+  offerPrice?: number;
 }) {
   return api<{ ok: boolean }>('/api/settings', {
     method: 'PUT',

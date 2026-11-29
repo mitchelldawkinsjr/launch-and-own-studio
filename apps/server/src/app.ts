@@ -249,12 +249,17 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
         }[]
       ).map((r) => [r.key, r.obs_scene_name]),
     ),
+    diyUrl: db.getSetting('diy_url') ?? 'https://onboard.360web.cloud',
+    offerPrice: Number(db.getSetting('offer_price') ?? 299),
+    micInputName: db.getSetting('mic_input_name') ?? '',
   }));
 
   app.put('/api/settings', { preHandler: requireAuth(['admin']) }, async (request, reply) => {
     const body = request.body as {
       sceneMappings?: Record<string, string>;
       micInputName?: string;
+      diyUrl?: string;
+      offerPrice?: number;
     };
     if (body.sceneMappings) {
       for (const [key, name] of Object.entries(body.sceneMappings)) {
@@ -270,7 +275,40 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
       }
     }
     if (body.micInputName != null) {
+      if (typeof body.micInputName !== 'string' || body.micInputName.length > 200) {
+        return reply.code(400).send({ error: 'invalid_mic' });
+      }
       db.putSetting('mic_input_name', body.micInputName);
+    }
+    if (body.diyUrl != null) {
+      if (typeof body.diyUrl !== 'string' || body.diyUrl.length > 512) {
+        return reply.code(400).send({ error: 'invalid_diy_url' });
+      }
+      try {
+        const u = new URL(body.diyUrl);
+        if (
+          (u.protocol !== 'https:' && u.protocol !== 'http:') ||
+          u.username ||
+          u.password
+        ) {
+          return reply.code(400).send({ error: 'invalid_diy_url' });
+        }
+        db.putSetting('diy_url', u.href);
+      } catch {
+        return reply.code(400).send({ error: 'invalid_diy_url' });
+      }
+    }
+    if (body.offerPrice != null) {
+      // Spec default $299; owner may set $399 (or similar whole-dollar offer).
+      if (
+        typeof body.offerPrice !== 'number' ||
+        !Number.isInteger(body.offerPrice) ||
+        body.offerPrice < 1 ||
+        body.offerPrice > 9999
+      ) {
+        return reply.code(400).send({ error: 'invalid_offer_price' });
+      }
+      db.putSetting('offer_price', String(body.offerPrice));
     }
     return { ok: true };
   });

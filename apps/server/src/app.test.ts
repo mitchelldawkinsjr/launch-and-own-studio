@@ -329,6 +329,65 @@ describe('server foundation', () => {
     expect(chapters.body).toMatch(/Demo beat/);
   });
 
+  it('persists brand settings and serves them on public overlay CTA', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
+    ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });
+    const boot = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { host: '127.0.0.1' },
+    });
+    const token = (boot.json() as { token: string }).token;
+    const auth = {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      origin: 'http://127.0.0.1',
+      host: '127.0.0.1',
+    };
+
+    const bad = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: auth,
+      payload: { diyUrl: 'javascript:alert(1)' },
+    });
+    expect(bad.statusCode).toBe(400);
+
+    const saved = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: auth,
+      payload: { diyUrl: 'https://example.com/diy', offerPrice: 399 },
+    });
+    expect(saved.statusCode).toBe(200);
+
+    const settings = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/settings',
+      headers: { authorization: `Bearer ${token}`, host: '127.0.0.1' },
+    });
+    expect(settings.json().diyUrl).toBe('https://example.com/diy');
+    expect(settings.json().offerPrice).toBe(399);
+
+    await ctx.app.inject({
+      method: 'POST',
+      url: '/api/commands',
+      headers: auth,
+      payload: {
+        commandId: randomUUID(),
+        type: 'overlay.show',
+        payload: { overlay: 'cta', durationMs: 5000 },
+      },
+    });
+    const overlay = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/overlay/public',
+      headers: { host: '127.0.0.1' },
+    });
+    expect(overlay.json().url).toBe('https://example.com/diy');
+    expect(overlay.json().title).toContain('399');
+  });
+
   it('revoked device cannot issue commands', async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
     ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });

@@ -174,6 +174,33 @@ export function StudioPage() {
       </section>
 
       <section>
+        <h2>Overlays</h2>
+        <div className="row">
+          {(
+            [
+              ['lowerThird', 'Lower third'],
+              ['cta', 'CTA'],
+              ['qr', 'QR'],
+              ['subscribe', 'Subscribe'],
+            ] as const
+          ).map(([kind, label]) => (
+            <button
+              key={kind}
+              type="button"
+              className={state?.overlay.visible && state.overlay.kind === kind ? 'active' : ''}
+              disabled={controlsDisabled}
+              onClick={() => void run('overlay.show', { overlay: kind, durationMs: 10000 })}
+            >
+              {label}
+            </button>
+          ))}
+          <button type="button" disabled={controlsDisabled} onClick={() => void run('overlay.hide')}>
+            Hide
+          </button>
+        </div>
+      </section>
+
+      <section>
         <h2>Episode & cues</h2>
         <p className="muted">
           Episode: {state?.session.episodeId ?? 'none'} · Section: {state?.session.sectionId ?? 'none'} ·
@@ -188,16 +215,6 @@ export function StudioPage() {
           </button>
           <button type="button" disabled={controlsDisabled} onClick={() => void run('cue.apply')}>
             Apply cue
-          </button>
-          <button
-            type="button"
-            disabled={controlsDisabled}
-            onClick={() => void run('overlay.show', { overlay: 'cta', durationMs: 10000 })}
-          >
-            Show CTA
-          </button>
-          <button type="button" disabled={controlsDisabled} onClick={() => void run('overlay.hide')}>
-            Hide overlay
           </button>
         </div>
       </section>
