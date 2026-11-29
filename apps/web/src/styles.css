@@ -142,13 +142,37 @@ button.danger {
 
 .settings input[type='url'],
 .settings input[type='number'],
-.mapping-grid input {
+.mapping-grid input,
+.pair-panel input {
   min-height: 48px;
   font: inherit;
   background: #0d1118;
   color: var(--fg);
   border: 1px solid color-mix(in srgb, var(--fg) 20%, transparent);
   padding: 0.4rem 0.6rem;
+}
+
+.pair-panel {
+  margin-top: 1.25rem;
+  max-width: 36rem;
+}
+
+.device-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.device-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
 }
 
 select {

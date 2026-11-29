@@ -130,8 +130,11 @@ export class CommandDispatcher {
     }
   }
 
-  /** Advance logical cursor from elapsed play time; pause at section end. */
-  materializeCursor(): void {
+  /** Advance logical cursor from elapsed play time; pause at section end.
+   * Do not reset `anchorTimeMs` when floor(WPM×elapsed) is still 0 — otherwise a 250ms
+   * tick at typical WPM never accumulates enough time to move a word.
+   */
+  materializeCursor(nowMs = Date.now()): void {
     const snap = this.store.get();
     if (!snap.prompter.playing) return;
     const episode = snap.session.episodeId
@@ -139,16 +142,19 @@ export class CommandDispatcher {
       : null;
     const section = episode?.sections.find((s) => s.id === snap.session.sectionId);
     const words = prompterEngine.tokenize(section?.spokenText ?? '');
-    const elapsed = Math.max(0, Date.now() - snap.prompter.anchorTimeMs);
+    const elapsed = Math.max(0, nowMs - snap.prompter.anchorTimeMs);
     const advanced = prompterEngine.advance({
       words,
       anchorWord: snap.prompter.anchorWord,
       elapsedMs: elapsed,
       wpm: snap.prompter.wpm,
     });
+    if (advanced.anchorWord === snap.prompter.anchorWord && !advanced.atEnd) {
+      return;
+    }
     this.store.update((d) => {
       d.prompter.anchorWord = advanced.anchorWord;
-      d.prompter.anchorTimeMs = Date.now();
+      d.prompter.anchorTimeMs = nowMs;
       if (advanced.atEnd) {
         d.prompter.playing = false;
       }

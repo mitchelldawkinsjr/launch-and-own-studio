@@ -7,6 +7,7 @@ import { MockObsAdapter } from '@laos/obs-adapter';
 import { openDatabase } from './db.js';
 import { StateStore } from './state-store.js';
 import { CommandDispatcher } from './dispatcher.js';
+import { saveEpisode } from './episodes.js';
 
 describe('CommandDispatcher OBS workflow', () => {
   let dataDir: string | undefined;
@@ -130,6 +131,52 @@ describe('CommandDispatcher OBS workflow', () => {
       }
     ).c;
     expect(Number(count)).toBe(1);
+    db.close();
+  });
+
+  it('accumulates play time across short ticks so typical WPM still advances', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-disp-'));
+    const db = openDatabase(join(dataDir, 't.sqlite'));
+    saveEpisode(db, {
+      schemaVersion: 1,
+      id: 'cursor-ep',
+      title: 'Cursor',
+      sections: [
+        {
+          id: 's1',
+          title: 'One',
+          mode: 'scripted',
+          spokenText: 'one two three four five six seven eight',
+          notes: '',
+          cues: [],
+        },
+      ],
+    });
+    const store = new StateStore();
+    const obs = new MockObsAdapter();
+    await obs.connect();
+    store.applyObsSnapshot(obs.getSnapshot());
+    store.update((d) => {
+      d.session.episodeId = 'cursor-ep';
+      d.session.sectionId = 's1';
+      d.prompter.wpm = 120;
+      d.prompter.playing = true;
+      d.prompter.anchorWord = 0;
+      d.prompter.anchorTimeMs = 1_000_000;
+    });
+    const dispatcher = new CommandDispatcher(store, obs, db);
+
+    // 250ms at 120 WPM advances < 1 word — must not reset the clock.
+    dispatcher.materializeCursor(1_000_250);
+    expect(store.get().prompter.anchorWord).toBe(0);
+    expect(store.get().prompter.anchorTimeMs).toBe(1_000_000);
+    expect(store.get().prompter.playing).toBe(true);
+
+    // 1500ms total → 3 words at 120 WPM (2 words/sec).
+    dispatcher.materializeCursor(1_001_500);
+    expect(store.get().prompter.anchorWord).toBe(3);
+    expect(store.get().prompter.anchorTimeMs).toBe(1_001_500);
+
     db.close();
   });
 });

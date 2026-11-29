@@ -62,6 +62,26 @@ describe('server foundation', () => {
     expect(cmd.statusCode).toBe(401);
   });
 
+  it('lists devices for admin without token hashes', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
+    ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });
+    const boot = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { host: '127.0.0.1' },
+    });
+    const token = (boot.json() as { token: string }).token;
+    const list = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/devices',
+      headers: { authorization: `Bearer ${token}`, host: '127.0.0.1' },
+    });
+    expect(list.statusCode).toBe(200);
+    const body = list.json() as { id: string; role: string; token_hash?: string }[];
+    expect(body.length).toBeGreaterThan(0);
+    expect(JSON.stringify(body)).not.toMatch(/token_hash|password|secret/i);
+  });
+
   it('bootstraps admin, returns state, applies command, rejects unauthorized role', async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'laos-'));
     ctx = await buildApp(testConfig(dataDir), { obs: new MockObsAdapter() });

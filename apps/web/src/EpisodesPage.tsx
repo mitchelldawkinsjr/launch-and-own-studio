@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EpisodeSchema, CueSchema, type Episode, type EpisodeSection, SCENE_KEYS } from '@laos/contracts';
-import { bootstrapAdmin, getToken, setToken } from './api';
+import { bootstrapAdmin, getToken, isLoopbackHost, setToken } from './api';
 import './EpisodesPage.css';
 
 type Item = { id: string; title: string; updatedAt: number };
@@ -101,7 +101,7 @@ export function EpisodesPage() {
   }
   useEffect(() => {
     void run(async () => {
-      if (!getToken() && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      if (!getToken() && isLoopbackHost()) {
         setToken((await bootstrapAdmin()).token);
       }
       await Promise.all([refresh(), checkRecording()]);

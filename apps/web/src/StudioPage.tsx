@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SCENE_KEYS, type SceneKey } from '@laos/contracts';
-import { bootstrapAdmin, fetchSettings, getToken, sendCommand, setToken } from './api';
+import { ensureSession, fetchSettings, sendCommand } from './api';
 import { useStudioState } from './useStudioState';
 
 const SCENE_BUTTON_LABELS: Record<SceneKey, string> = {
@@ -40,10 +40,7 @@ export function StudioPage() {
   useEffect(() => {
     void (async () => {
       try {
-        if (!getToken()) {
-          const boot = await bootstrapAdmin();
-          setToken(boot.token);
-        }
+        await ensureSession();
         const settings = await fetchSettings();
         setMappings(settings.sceneMappings);
         await refresh();
@@ -69,10 +66,7 @@ export function StudioPage() {
     setBusy(true);
     setMessage(null);
     try {
-      if (!getToken()) {
-        const boot = await bootstrapAdmin();
-        setToken(boot.token);
-      }
+      await ensureSession();
       const result = await sendCommand(type, payload, {
         confirmationToken,
         expectedRevision: state?.revision,
