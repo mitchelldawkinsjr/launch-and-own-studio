@@ -3,7 +3,7 @@ import { z } from 'zod';
 /** Contract for Track C prompter-engine (server owns logical cursor). */
 export const PrompterCursorSchema = z.object({
   sectionId: z.string().nullable(),
-  anchorWord: z.number().int().nonnegative(),
+  anchorWord: z.number().nonnegative(),
   anchorTimeMs: z.number().int().nonnegative(),
   playing: z.boolean(),
   wpm: z.number().int().min(60).max(240),

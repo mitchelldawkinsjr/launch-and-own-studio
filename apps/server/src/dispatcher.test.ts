@@ -134,7 +134,7 @@ describe('CommandDispatcher OBS workflow', () => {
     db.close();
   });
 
-  it('accumulates play time across short ticks so typical WPM still advances', async () => {
+  it('keeps fractional progress across short ticks and materializes on pause', async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'laos-disp-'));
     const db = openDatabase(join(dataDir, 't.sqlite'));
     saveEpisode(db, {
@@ -159,23 +159,26 @@ describe('CommandDispatcher OBS workflow', () => {
     store.update((d) => {
       d.session.episodeId = 'cursor-ep';
       d.session.sectionId = 's1';
+      d.session.mode = 'scripted';
       d.prompter.wpm = 120;
       d.prompter.playing = true;
       d.prompter.anchorWord = 0;
       d.prompter.anchorTimeMs = 1_000_000;
     });
     const dispatcher = new CommandDispatcher(store, obs, db);
+    const rev0 = store.get().revision;
 
-    // 250ms at 120 WPM advances < 1 word — must not reset the clock.
-    dispatcher.materializeCursor(1_000_250);
+    // Periodic tick must not churn revision or reset the clock.
+    dispatcher.materializeCursor(false, 1_000_250);
     expect(store.get().prompter.anchorWord).toBe(0);
     expect(store.get().prompter.anchorTimeMs).toBe(1_000_000);
-    expect(store.get().prompter.playing).toBe(true);
+    expect(store.get().revision).toBe(rev0);
 
-    // 1500ms total → 3 words at 120 WPM (2 words/sec).
-    dispatcher.materializeCursor(1_001_500);
+    // Forced materialize (pause/speed) commits 1.5s → 3 words at 120 WPM.
+    dispatcher.materializeCursor(true, 1_001_500);
     expect(store.get().prompter.anchorWord).toBe(3);
     expect(store.get().prompter.anchorTimeMs).toBe(1_001_500);
+    expect(store.get().prompter.playing).toBe(true);
 
     db.close();
   });
