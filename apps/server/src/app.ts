@@ -335,6 +335,17 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     };
   });
 
+  app.get('/api/devices', { preHandler: requireAuth(['admin']) }, async () =>
+    db.listDevices().map((d) => ({
+      id: d.id,
+      role: d.role,
+      label: d.label,
+      createdAt: d.created_at,
+      expiresAt: d.expires_at,
+      revokedAt: d.revoked_at,
+    })),
+  );
+
   app.post('/api/devices/:id/revoke', { preHandler: requireAuth(['admin']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const ok = db.revokeDevice(id);

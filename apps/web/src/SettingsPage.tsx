@@ -1,7 +1,24 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { SCENE_KEYS } from '@laos/contracts';
-import { bootstrapAdmin, fetchSettings, getToken, saveSettings, setToken, testObs } from './api';
+import { SCENE_KEYS, type DeviceRole } from '@laos/contracts';
+import {
+  createPairCode,
+  ensureSession,
+  fetchSettings,
+  listDevices,
+  revokeDevice,
+  saveSettings,
+  testObs,
+} from './api';
+
+type DeviceRow = {
+  id: string;
+  role: DeviceRole;
+  label: string;
+  createdAt: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+};
 
 export function SettingsPage() {
   const [mappings, setMappings] = useState<Record<string, string>>({});
@@ -12,15 +29,20 @@ export function SettingsPage() {
   const [offerPrice, setOfferPrice] = useState(299);
   const [status, setStatus] = useState<string | null>(null);
   const [obsMeta, setObsMeta] = useState<string>('');
+  const [pairRole, setPairRole] = useState<Exclude<DeviceRole, 'admin'>>('studio');
+  const [pairCode, setPairCode] = useState<string | null>(null);
+  const [devices, setDevices] = useState<DeviceRow[]>([]);
 
-  async function ensureAuth() {
-    if (getToken()) return;
-    const boot = await bootstrapAdmin();
-    setToken(boot.token);
+  async function loadDevices() {
+    try {
+      setDevices(await listDevices());
+    } catch {
+      setDevices([]);
+    }
   }
 
   async function load() {
-    await ensureAuth();
+    await ensureSession();
     const settings = await fetchSettings();
     setMappings(settings.sceneMappings);
     setScenes(settings.obsScenes);
@@ -31,6 +53,7 @@ export function SettingsPage() {
     setObsMeta(
       `mock=${settings.obsMock} connected=${settings.obsConnected} lan=${settings.lanMode}`,
     );
+    await loadDevices();
   }
 
   useEffect(() => {
@@ -55,7 +78,7 @@ export function SettingsPage() {
           type="button"
           onClick={() => {
             void (async () => {
-              await ensureAuth();
+              await ensureSession();
               const result = await testObs();
               setScenes(result.scenes);
               setInputs(result.inputs);
@@ -155,6 +178,66 @@ export function SettingsPage() {
         >
           Save brand
         </button>
+      </section>
+
+      <section>
+        <h2>LAN pairing</h2>
+        <p className="muted">
+          Create a six-digit code on the Mac, then enter it on Chromebook Studio or Fire remote. Codes expire in
+          five minutes. Admin bootstrap is loopback-only.
+        </p>
+        <div className="row">
+          <select
+            aria-label="Pair role"
+            value={pairRole}
+            onChange={(e) => setPairRole(e.target.value as Exclude<DeviceRole, 'admin'>)}
+          >
+            <option value="studio">studio</option>
+            <option value="prompter">prompter</option>
+            <option value="remote">remote</option>
+            <option value="overlay">overlay</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              void createPairCode(pairRole, pairRole)
+                .then((created) => {
+                  setPairCode(created.code);
+                  setStatus(`Pair code ${created.code} (role ${pairRole}) — enter on the device`);
+                })
+                .catch((err) => setStatus(String(err)));
+            }}
+          >
+            Create code
+          </button>
+        </div>
+        {pairCode ? <p className="notice">Active code: <strong>{pairCode}</strong></p> : null}
+        <h3>Devices</h3>
+        <ul className="device-list">
+          {devices.map((d) => (
+            <li key={d.id}>
+              <span>
+                {d.label} · {d.role}
+                {d.revokedAt ? ' · revoked' : ''}
+              </span>
+              {!d.revokedAt ? (
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() => {
+                    void revokeDevice(d.id)
+                      .then(() => loadDevices())
+                      .then(() => setStatus(`Revoked ${d.label}`))
+                      .catch((err) => setStatus(String(err)));
+                  }}
+                >
+                  Revoke
+                </button>
+              ) : null}
+            </li>
+          ))}
+          {!devices.length ? <li className="muted">No devices listed.</li> : null}
+        </ul>
       </section>
     </div>
   );

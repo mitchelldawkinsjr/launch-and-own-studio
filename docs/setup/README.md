@@ -43,7 +43,7 @@ Open `http://127.0.0.1:3000`. Bootstrap local admin (loopback only). Keep `OBS_M
 | `/settings` | Mac admin |
 | `/episodes` | Mac admin — scripts, cues, JSON/ZIP packages |
 
-Trusted LAN: set `LAN_MODE=true`, bind host, create pairing codes from admin. Revoke lost devices from settings. Do not port-forward or use public Wi‑Fi.
+Trusted LAN: set `LAN_MODE=true`, bind host, create pairing codes from **Settings → LAN pairing** on the Mac. On Chromebook open the Studio URL (LAN IP) and enter the six-digit code on Home (admin bootstrap is loopback-only). Fire remote still pairs from `/remote/`. Revoke lost devices from Settings. Do not port-forward or use public Wi‑Fi.
 
 ## Emergency fallback
 

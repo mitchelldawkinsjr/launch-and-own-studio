@@ -26,7 +26,9 @@ Do **not** publish a public stream. Use a disposable local recording.
 - [ ] OBS 1920×1080 canvas; scenes mapped in `/settings`
 - [ ] Window capture = **demo window only** (not 49" prompter)
 - [ ] RØDECaster/PodMic mapped once in OBS (no duplicate global+scene USB input)
-- [ ] Bootstrap admin on loopback; pair Chromebook + remote device
+- [ ] Bootstrap admin on loopback (Mac only)
+- [ ] Pair Chromebook via Settings → LAN pairing → code on Home (not loopback bootstrap)
+- [ ] Pair Fire remote via `/remote/`
 
 ## Recording workflow (owner)
 
