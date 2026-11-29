@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { isOverlayExpired, toPublicOverlay } from './index.js';
+import {
+  isOverlayExpired,
+  toPublicOverlay,
+  validateBrandUrl,
+  validateOfferPrice,
+} from './index.js';
 
 describe('overlay helpers', () => {
+  it('validates public brand settings', () => {
+    expect(validateBrandUrl('https://example.com/start')).toBe('https://example.com/start');
+    expect(validateBrandUrl('https://user:secret@example.com')).toBeNull();
+    expect(validateBrandUrl('javascript:alert(1)')).toBeNull();
+    expect(validateBrandUrl('https://example.com/' + 'a'.repeat(512))).toBeNull();
+    expect(validateOfferPrice(399)).toBe(399);
+    expect(validateOfferPrice(299.5)).toBeNull();
+    expect(validateOfferPrice(0)).toBeNull();
+    expect(validateOfferPrice('399')).toBeNull();
+  });
+
   it('builds public payload without notes', () => {
     const pub = toPublicOverlay(
       {

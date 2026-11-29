@@ -60,6 +60,7 @@ export function fetchSettings() {
     sceneMappings: Record<string, string>;
     diyUrl: string;
     offerPrice: number;
+    brand: { diyUrl: string; offerPrice: number };
     micInputName: string;
   }>('/api/settings');
 }
@@ -69,6 +70,7 @@ export function saveSettings(body: {
   micInputName?: string;
   diyUrl?: string;
   offerPrice?: number;
+  brand?: { diyUrl: string; offerPrice: number };
 }) {
   return api<{ ok: boolean }>('/api/settings', {
     method: 'PUT',
