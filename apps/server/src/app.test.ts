@@ -386,6 +386,60 @@ describe('server foundation', () => {
     });
     expect(overlay.json().url).toBe('https://example.com/diy');
     expect(overlay.json().title).toContain('399');
+
+    const create = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/pair/create',
+      headers: auth,
+      payload: { role: 'remote', label: 'BrandProbe' },
+    });
+    const pair = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/pair',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'http://127.0.0.1',
+        host: '127.0.0.1',
+      },
+      payload: { code: (create.json() as { code: string }).code },
+    });
+    const remoteDenied = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: {
+        authorization: `Bearer ${(pair.json() as { token: string }).token}`,
+        'content-type': 'application/json',
+        origin: 'http://127.0.0.1',
+        host: '127.0.0.1',
+      },
+      payload: { brand: { diyUrl: 'https://evil.example/', offerPrice: 1 } },
+    });
+    expect(remoteDenied.statusCode).toBe(403);
+
+    for (const kind of ['lowerThird', 'cta', 'qr', 'subscribe'] as const) {
+      const shown = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/commands',
+        headers: auth,
+        payload: {
+          commandId: randomUUID(),
+          type: 'overlay.show',
+          payload: { overlay: kind, durationMs: 10000 },
+        },
+      });
+      expect(shown.json().status).toBe('applied');
+      const pub = (
+        await ctx.app.inject({
+          method: 'GET',
+          url: '/api/overlay/public',
+          headers: { host: '127.0.0.1' },
+        })
+      ).json() as { kind: string; url?: string; title?: string };
+      expect(pub.kind).toBe(kind);
+      if (kind === 'cta' || kind === 'qr') {
+        expect(pub.url).toBe('https://example.com/diy');
+      }
+    }
   });
 
   it('revoked device cannot issue commands', async () => {

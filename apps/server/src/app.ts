@@ -29,7 +29,14 @@ import {
   saveEpisode,
 } from './episodes.js';
 import { parseEpisodeJson } from '@laos/episode';
-import { isOverlayExpired, toPublicOverlay } from '@laos/overlay';
+import {
+  DEFAULT_DIY_URL,
+  DEFAULT_OFFER_PRICE,
+  isOverlayExpired,
+  toPublicOverlay,
+  validateBrandUrl,
+  validateOfferPrice,
+} from '@laos/overlay';
 import { formatChaptersTxt, listChapterMarkers } from './sessions.js';
 
 const SESSION_COOKIE = 'laos_session';
@@ -249,8 +256,12 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
         }[]
       ).map((r) => [r.key, r.obs_scene_name]),
     ),
-    diyUrl: db.getSetting('diy_url') ?? 'https://onboard.360web.cloud',
-    offerPrice: Number(db.getSetting('offer_price') ?? 299),
+    diyUrl: validateBrandUrl(db.getSetting('diy_url')) ?? DEFAULT_DIY_URL,
+    offerPrice: validateOfferPrice(Number(db.getSetting('offer_price'))) ?? DEFAULT_OFFER_PRICE,
+    brand: {
+      diyUrl: validateBrandUrl(db.getSetting('diy_url')) ?? DEFAULT_DIY_URL,
+      offerPrice: validateOfferPrice(Number(db.getSetting('offer_price'))) ?? DEFAULT_OFFER_PRICE,
+    },
     micInputName: db.getSetting('mic_input_name') ?? '',
   }));
 
@@ -258,9 +269,13 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
     const body = request.body as {
       sceneMappings?: Record<string, string>;
       micInputName?: string;
-      diyUrl?: string;
-      offerPrice?: number;
+      diyUrl?: unknown;
+      offerPrice?: unknown;
+      brand?: { diyUrl?: unknown; offerPrice?: unknown };
     };
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return reply.code(400).send({ error: 'invalid_settings' });
+    }
     if (body.sceneMappings) {
       for (const [key, name] of Object.entries(body.sceneMappings)) {
         if (typeof name !== 'string' || name.length > 200) {
@@ -280,35 +295,30 @@ export async function buildApp(config: AppConfig, options?: { obs?: ObsAdapter }
       }
       db.putSetting('mic_input_name', body.micInputName);
     }
-    if (body.diyUrl != null) {
-      if (typeof body.diyUrl !== 'string' || body.diyUrl.length > 512) {
-        return reply.code(400).send({ error: 'invalid_diy_url' });
+    const brandInput =
+      body.brand && typeof body.brand === 'object' && !Array.isArray(body.brand)
+        ? body.brand
+        : body.diyUrl != null || body.offerPrice != null
+          ? { diyUrl: body.diyUrl, offerPrice: body.offerPrice }
+          : null;
+    if (brandInput) {
+      const diyUrl =
+        brandInput.diyUrl !== undefined
+          ? validateBrandUrl(brandInput.diyUrl)
+          : validateBrandUrl(db.getSetting('diy_url')) ?? DEFAULT_DIY_URL;
+      const offerPrice =
+        brandInput.offerPrice !== undefined
+          ? validateOfferPrice(brandInput.offerPrice)
+          : validateOfferPrice(Number(db.getSetting('offer_price'))) ?? DEFAULT_OFFER_PRICE;
+      if (diyUrl === null || offerPrice === null) {
+        return reply.code(400).send({
+          error: 'invalid_brand',
+          message:
+            'Use an HTTP(S) URL without credentials (max 512 characters) and a whole-dollar price from 1 to 100000.',
+        });
       }
-      try {
-        const u = new URL(body.diyUrl);
-        if (
-          (u.protocol !== 'https:' && u.protocol !== 'http:') ||
-          u.username ||
-          u.password
-        ) {
-          return reply.code(400).send({ error: 'invalid_diy_url' });
-        }
-        db.putSetting('diy_url', u.href);
-      } catch {
-        return reply.code(400).send({ error: 'invalid_diy_url' });
-      }
-    }
-    if (body.offerPrice != null) {
-      // Spec default $299; owner may set $399 (or similar whole-dollar offer).
-      if (
-        typeof body.offerPrice !== 'number' ||
-        !Number.isInteger(body.offerPrice) ||
-        body.offerPrice < 1 ||
-        body.offerPrice > 9999
-      ) {
-        return reply.code(400).send({ error: 'invalid_offer_price' });
-      }
-      db.putSetting('offer_price', String(body.offerPrice));
+      db.putSetting('diy_url', diyUrl);
+      db.putSetting('offer_price', String(offerPrice));
     }
     return { ok: true };
   });

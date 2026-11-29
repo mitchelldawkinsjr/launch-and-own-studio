@@ -134,19 +134,21 @@ export function SettingsPage() {
           />
         </label>
         <label>
-          Offer price (USD)
-          <select
+          Offer price (USD, whole dollars)
+          <input
+            type="number"
+            min={1}
+            max={100000}
+            step={1}
             value={offerPrice}
             onChange={(e) => setOfferPrice(Number(e.target.value))}
-          >
-            <option value={299}>299</option>
-            <option value={399}>399</option>
-          </select>
+          />
         </label>
+        <p className="muted">Common values: 299 (default) or 399. Never put passwords or private URLs here.</p>
         <button
           type="button"
           onClick={() => {
-            void saveSettings({ diyUrl, offerPrice })
+            void saveSettings({ brand: { diyUrl, offerPrice } })
               .then(() => setStatus('Brand settings saved'))
               .catch((err) => setStatus(String(err)));
           }}

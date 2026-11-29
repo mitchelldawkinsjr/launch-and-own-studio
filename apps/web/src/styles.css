@@ -140,7 +140,9 @@ button.danger {
   max-width: 36rem;
 }
 
-.settings input[type='url'] {
+.settings input[type='url'],
+.settings input[type='number'],
+.mapping-grid input {
   min-height: 48px;
   font: inherit;
   background: #0d1118;
