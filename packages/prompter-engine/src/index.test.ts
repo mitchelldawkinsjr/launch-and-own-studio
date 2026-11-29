@@ -6,6 +6,15 @@ describe('prompterEngine', () => {
     expect(prompterEngine.tokenize('Hello  world')).toEqual(['Hello', 'world']);
   });
 
+  it('preserves fractional word progress over 250ms intervals', () => {
+    const words = Array.from({length: 20}, (_, i) => String(i));
+    let anchorWord = 0;
+    for (let tick = 0; tick < 20; tick++) {
+      anchorWord = prompterEngine.advance({words, anchorWord, elapsedMs:250, wpm:120}).anchorWord;
+    }
+    expect(anchorWord).toBe(10);
+  });
+
   it('advances by WPM and clamps at end', () => {
     const words = prompterEngine.tokenize('one two three four five six');
     // 120 wpm = 2 words/sec → 1000ms from 0 → ~2 words

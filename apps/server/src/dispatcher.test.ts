@@ -2,7 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { saveEpisode } from './episodes.js';
+import { displayCursor } from '@laos/prompter-engine';
 import { MockObsAdapter } from '@laos/obs-adapter';
 import { openDatabase } from './db.js';
 import { StateStore } from './state-store.js';
@@ -70,6 +72,53 @@ describe('CommandDispatcher OBS workflow', () => {
     expect(store.get().obs.recordingActive).toBe(false);
 
     db.close();
+  });
+
+  it('maintains fractional playback through timer ticks, pause, speed, resume and section end', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'laos-cursor-'));
+    const db = openDatabase(join(dataDir, 't.sqlite'));
+    const store = new StateStore();
+    const obs = new MockObsAdapter();
+    await obs.connect();
+    const dispatcher = new CommandDispatcher(store, obs, db);
+    saveEpisode(db, {schemaVersion:1,id:'cursor',title:'Cursor',sections:[
+      {id:'script',title:'Script',mode:'scripted',spokenText:'one two three four five six seven eight',notes:'',cues:[]},
+      {id:'demo',title:'Demo',mode:'manual-demo',spokenText:'manual demo',notes:'',cues:[]},
+    ]});
+    let now = 100000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const cmd = (type:string,payload:Record<string,unknown>={}) => dispatcher.dispatch({deviceId:'dev',role:'studio',raw:{commandId:randomUUID(),type,payload}});
+    try {
+      await cmd('episode.load',{episodeId:'cursor'});
+      await cmd('prompter.setSpeed',{wpm:120});
+      await cmd('prompter.play');
+      const revision = store.get().revision;
+      for(let i=0;i<5;i++){ now+=250; dispatcher.materializeCursor(); }
+      expect(store.get().revision).toBe(revision);
+      const before = store.get().prompter;
+      expect(displayCursor({...before,wordCount:8,serverTimeMs:now,clientElapsedMs:0,manualDemo:false})).toBe(2.5);
+      await cmd('prompter.pause');
+      expect(store.get().prompter.anchorWord).toBe(2.5);
+      now += 5000;
+      await cmd('prompter.play');
+      now += 250;
+      await cmd('prompter.setSpeed',{wpm:180});
+      expect(store.get().prompter.anchorWord).toBe(3);
+      now += 500;
+      await cmd('prompter.play'); // idempotent; must not reset elapsed time
+      await cmd('prompter.pause');
+      expect(store.get().prompter.anchorWord).toBe(4.5);
+      await cmd('prompter.play');
+      now += 2000;
+      dispatcher.materializeCursor();
+      expect(store.get().prompter.anchorWord).toBe(8);
+      expect(store.get().prompter.playing).toBe(false);
+      expect((await cmd('prompter.play')).status).toBe('rejected');
+      await cmd('section.next');
+      expect(store.get().session.sectionId).toBe('demo');
+      expect((await cmd('prompter.play')).status).toBe('rejected');
+      expect(store.get().prompter.playing).toBe(false);
+    } finally { clock.mockRestore(); await obs.disconnect(); db.close(); }
   });
 
   it('rejects unavailable mapped scene', async () => {
